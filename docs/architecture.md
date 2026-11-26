@@ -1,0 +1,31 @@
+# Offline Data Analyst V2
+
+V2 is a general analyst for local tabular data. It uses the selected table's schema, declared relationships, observed category values, documented meanings, and user clarifications. A model resolves the question into a typed plan. The application executes supported calculations and checks result evidence before publishing tables, charts, and saved reports.
+
+## From question to saved report
+
+1. The catalog describes concrete tables, field types, and declared relationships. A bounded category summary gives the planner observed values from the selected table. A readable value can ground a filter. Opaque codes need a documented mapping or a clarification.
+2. The planner specifies the source, grain, filters, measures, units, and presentation. Follow-up changes are checked against the successful saved specification. An unresolved choice retains its scope so the selected option can resume the calculation.
+3. Typed operations verify the source and grain and produce evidence for publication. Charts use verified result values. Reopening loads the stored package and calculation details without another model request.
+
+Dataset documentation supplies business definitions and units. Ambiguous definitions call for clarification before calculation.
+
+## Reports and calculation boundaries
+
+- Grouped totals, distinct counts, date and category filters, rankings, and chart-linked tables have been checked across different schemas.
+- Calendar totals and year comparisons preserve the requested grain and scope. Comparison rates preserve their denominators and missing-date rules. Selected statistics and correlation results retain their calculation details and defined units.
+- Safe many-to-one aggregates and per-entity reports have been checked against independent SQL. Per-entity reports retain parents with no child records and distinguish that situation from matching records with missing amounts.
+
+The staged entity comparison supports averaging observations at an entity key before comparison and equal-entity weighting. The per-entity report verifies one unique parent row per key, sums each child separately, and attaches those totals to the parent rows. It supports direct, single-column relationships within one SQLite database and one sum per child. The plan specifies separate policies for no matches and for missing amounts. General multi-hop workflows, arbitrary pre-aggregation compositions, and cross-database joins remain outside this contract. Ordinary joined aggregation checks for duplicated contributing rows.
+
+## Verification and providers
+
+The reusable tests use synthetic data and supplied plans to verify execution, publication, and saved-report reopening. Earlier isolated OpenRouter evaluations also exercised live planning across unfamiliar schemas, observed-category filters, opaque-code clarification, invoice rollups, and scoped follow-ups. These checks establish hosted behavior for the tested cases. Local Ollama inference has its own prompt-budget check, and its accuracy and latency for those cases still need a separate evaluation.
+
+## Local runtime
+
+Create `datasets/` for local input files and `workspace/` for profiles and saved reports. Add CSV, JSON, or SQLite inputs before starting the stack. Select a concrete table for SQLite analysis.
+
+Run `docker compose up --build -d` to start the stack. The frontend defaults to `http://localhost:3002` and the API docs to `http://localhost:8002/docs`. V2 retains the `/api/v1` route prefix. Provision the default local model with `docker compose exec ollama ollama pull qwen2.5-coder:7b` before making local requests. For optional hosted inference, configure `LLM_PROVIDER`, `OPENROUTER_MODEL`, and `OPENROUTER_API_KEY` in your private environment.
+
+Run frontend checks with `node --test client/tests/*.test.mjs`. With backend dependencies available, run `PYTHONPATH=.:tests python -m unittest discover -s tests` from `server/`. These checks create their own data and require no model connection.
