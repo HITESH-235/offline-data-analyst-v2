@@ -10,6 +10,8 @@ V2 is a general analyst for local tabular data. It uses the selected table's sch
 
 Dataset documentation supplies business definitions and units. Ambiguous definitions call for clarification before calculation.
 
+When a measure clarification contains saved choices, chat shows them again after reload. The selection sends the clarification and option IDs for the current project. The server revalidates the stored plan and checks that the clarification is still pending at publication. Choosing a button uses zero model calls. Typed replies retain their two-prompt limit.
+
 ## Reports and calculation boundaries
 
 - Grouped totals, distinct counts, date and category filters, rankings, and chart-linked tables have been checked across different schemas.

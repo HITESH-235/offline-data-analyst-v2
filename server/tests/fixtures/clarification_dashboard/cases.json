@@ -1,0 +1,37 @@
+[
+  {
+    "project": "Ledger choice",
+    "setup": "ledger.sql",
+    "dataset": "ledger.sqlite::contracts",
+    "question": "Report 2025 volume by district in CAD in a table and chart.",
+    "group": "district",
+    "unit": "CAD",
+    "chart": "required",
+    "choice": "accepted",
+    "options": {
+      "quoted": {"tables": ["ledger.sqlite::contracts"], "date": "signed"},
+      "accepted": {
+        "tables": ["ledger.sqlite::contracts", "ledger.sqlite::deposits"],
+        "date": "lodged",
+        "joins": [{"from_table":"ledger.sqlite::deposits","from_column":"contract","to_table":"ledger.sqlite::contracts","to_column":"ref"}]
+      }
+    },
+    "oracle": "SELECT district, SUM(accepted) FROM deposits JOIN contracts ON contract=ref WHERE lodged >= '2025-01-01' AND lodged < '2026-01-01' GROUP BY district ORDER BY district"
+  },
+  {
+    "project": "Observation choice",
+    "setup": "observations.sql",
+    "dataset": "observations.csv",
+    "question": "Report 2025 water volume by plot in litres in a table, with no chart.",
+    "group": "plot",
+    "unit": "litres",
+    "chart": "disabled",
+    "choice": "recycled",
+    "options": {
+      "captured": {"tables": ["observations.csv"], "date": "observed"},
+      "released": {"tables": ["observations.csv"], "date": "observed"},
+      "recycled": {"tables": ["observations.csv"], "date": "observed"}
+    },
+    "oracle": "SELECT plot, SUM(recycled) FROM observations WHERE observed >= '2025-01-01' AND observed < '2026-01-01' GROUP BY plot ORDER BY plot"
+  }
+]
