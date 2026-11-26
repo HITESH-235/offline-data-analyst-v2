@@ -1,0 +1,234 @@
+[
+  {
+    "intent": "SIMPLE",
+    "context_action": "clarify",
+    "clarification": "The term 'sales' is ambiguous: it can mean billed sales (invoices.billed_usd by issued_on) or collected sales (payments.collected_usd by received_on). Please choose one.",
+    "clarification_options": {
+      "wharf_ledger.sqlite::invoices.billed_usd": {
+        "source": {
+          "tables": [
+            "wharf_ledger.sqlite::invoices"
+          ]
+        },
+        "outputs": [
+          {
+            "kind": "aggregation",
+            "parameters": {
+              "measures": [
+                {
+                  "id": "billed_sales",
+                  "column": "billed_usd",
+                  "operation": "sum",
+                  "label": "Sales in USD",
+                  "unit": "USD"
+                }
+              ],
+              "group_by": [
+                "region"
+              ],
+              "filters": [
+                {
+                  "column": "issued_on",
+                  "operator": ">=",
+                  "value": "2025-01-01",
+                  "value_type": "date",
+                  "date_part": "date"
+                },
+                {
+                  "column": "issued_on",
+                  "operator": "<=",
+                  "value": "2025-12-31",
+                  "value_type": "date",
+                  "date_part": "date"
+                }
+              ]
+            }
+          }
+        ],
+        "chart_scope": {
+          "preference": "required"
+        },
+        "presentation": {
+          "table_in_chat": true,
+          "table_requested": true
+        }
+      },
+      "wharf_ledger.sqlite::payments.collected_usd": {
+        "source": {
+          "tables": [
+            "wharf_ledger.sqlite::payments",
+            "wharf_ledger.sqlite::invoices"
+          ],
+          "join_keys": [
+            {
+              "from_table": "wharf_ledger.sqlite::payments",
+              "from_column": "invoice_link",
+              "to_table": "wharf_ledger.sqlite::invoices",
+              "to_column": "invoice_ref"
+            }
+          ]
+        },
+        "outputs": [
+          {
+            "kind": "aggregation",
+            "parameters": {
+              "measures": [
+                {
+                  "id": "collected_sales",
+                  "column": "collected_usd",
+                  "operation": "sum",
+                  "label": "Sales in USD",
+                  "unit": "USD"
+                }
+              ],
+              "group_by": [
+                "region"
+              ],
+              "filters": [
+                {
+                  "column": "received_on",
+                  "operator": ">=",
+                  "value": "2025-01-01",
+                  "value_type": "date",
+                  "date_part": "date"
+                },
+                {
+                  "column": "received_on",
+                  "operator": "<=",
+                  "value": "2025-12-31",
+                  "value_type": "date",
+                  "date_part": "date"
+                }
+              ]
+            }
+          }
+        ],
+        "chart_scope": {
+          "preference": "required"
+        },
+        "presentation": {
+          "table_in_chat": true,
+          "table_requested": true
+        }
+      }
+    },
+    "presentation": {
+      "table_in_chat": true,
+      "table_requested": true
+    }
+  },
+  {
+    "intent": "SIMPLE",
+    "context_action": "clarify",
+    "clarification": "The term 'sales' is ambiguous: it can mean billed sales (invoices.billed_usd by issued_on) or collected sales (payments.collected_usd by received_on). Please choose one.",
+    "clarification_options": {
+      "wharf_ledger.sqlite::invoices.billed_usd": {
+        "source": {
+          "tables": [
+            "wharf_ledger.sqlite::invoices"
+          ]
+        },
+        "outputs": [
+          {
+            "kind": "aggregation",
+            "parameters": {
+              "measures": [
+                {
+                  "id": "billed_sales",
+                  "column": "billed_usd",
+                  "operation": "sum",
+                  "label": "Sales in USD",
+                  "unit": "USD"
+                }
+              ],
+              "group_by": [
+                "region"
+              ],
+              "filters": [
+                {
+                  "column": "issued_on",
+                  "operator": ">=",
+                  "value": "2025-01-01",
+                  "value_type": "date",
+                  "date_part": "date"
+                },
+                {
+                  "column": "issued_on",
+                  "operator": "<=",
+                  "value": "2025-12-31",
+                  "value_type": "date",
+                  "date_part": "date"
+                }
+              ]
+            }
+          }
+        ],
+        "chart_scope": {
+          "preference": "required"
+        },
+        "presentation": {
+          "table_in_chat": true,
+          "table_requested": true
+        }
+      },
+      "wharf_ledger.sqlite::payments.collected_usd": {
+        "source": {
+          "tables": [
+            "wharf_ledger.sqlite::payments",
+            "wharf_ledger.sqlite::invoices"
+          ],
+          "join_keys": [
+            {
+              "from_table": "wharf_ledger.sqlite::payments",
+              "from_column": "invoice_link",
+              "to_table": "wharf_ledger.sqlite::invoices",
+              "to_column": "invoice_ref"
+            }
+          ]
+        },
+        "outputs": [
+          {
+            "kind": "aggregation",
+            "parameters": {
+              "measures": [
+                {
+                  "id": "collected_sales",
+                  "column": "collected_usd",
+                  "operation": "sum",
+                  "label": "Sales in USD",
+                  "unit": "USD"
+                }
+              ],
+              "group_by": [
+                "region"
+              ],
+              "filters": [
+                {
+                  "column": "received_on",
+                  "operator": ">=",
+                  "value": "2025-01-01",
+                  "value_type": "date",
+                  "date_part": "date"
+                },
+                {
+                  "column": "received_on",
+                  "operator": "<=",
+                  "value": "2025-12-31",
+                  "value_type": "date",
+                  "date_part": "date"
+                }
+              ]
+            }
+          }
+        ],
+        "chart_scope": {
+          "preference": "required"
+        },
+        "presentation": {
+          "table_in_chat": true,
+          "table_requested": true
+        }
+      }
+    }
+  }
+]
