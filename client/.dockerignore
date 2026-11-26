@@ -1,0 +1,12 @@
+.env
+.env.*
+*.pem
+*.key
+node_modules
+dist
+workspace
+datasets
+__pycache__
+**/__pycache__
+.venv
+venv

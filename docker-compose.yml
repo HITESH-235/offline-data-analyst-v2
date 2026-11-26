@@ -1,0 +1,83 @@
+name: offline-data-analyst-v2
+
+services:
+  # ------------------------------------------------------------
+  # 1. Ollama LLM Service (Runs inside Podman)
+  # ------------------------------------------------------------
+  ollama:
+    image: docker.io/ollama/ollama:latest
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  # ------------------------------------------------------------
+  # 2. FastAPI Backend Service (Data Analyst API & Sandbox)
+  # ------------------------------------------------------------
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8002}:8000"
+    environment:
+      - APP_NAME=Offline Data Analyst V2
+      - DEBUG=True
+      - HOST=0.0.0.0
+      - PORT=8000
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=qwen2.5-coder:7b
+      - CHAT_REQUEST_TIMEOUT_SECONDS=${CHAT_REQUEST_TIMEOUT_SECONDS:-120}
+      - LLM_PROVIDER=${LLM_PROVIDER:-ollama}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-nvidia/nemotron-3.5-super-vl:free}
+      - WORKSPACE_DIR=/app/workspace
+      - DATASETS_DIR=/app/datasets
+      - METADATA_DB_URL=sqlite:////app/workspace/metadata.db
+    volumes:
+      - ./server:/app/server        # Live-mount source code for hot reload
+      - ./workspace:/app/workspace
+      - ./datasets:/app/datasets
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/docs || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # ------------------------------------------------------------
+  # 3. React Frontend Service (Web Interface)
+  # ------------------------------------------------------------
+  frontend:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      target: build               # Use Node stage (not nginx) for dev
+      args:
+        - VITE_API_URL=http://localhost:${BACKEND_PORT:-8002}/api/v1
+    environment:
+      - VITE_API_URL=http://localhost:${BACKEND_PORT:-8002}/api/v1
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3002}:3000"
+    volumes:
+      - ./client:/app              # Live-mount source code for hot reload
+      - /app/node_modules          # Preserve container's node_modules
+    command: npx vite --host 0.0.0.0 --port 3000
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+
+volumes:
+  ollama-models:
