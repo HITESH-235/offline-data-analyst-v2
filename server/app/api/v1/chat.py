@@ -16,7 +16,7 @@ from contextlib import nullcontext
 from app.core.config import settings
 from app.services.request_control import RequestControl, RequestStopped, current_request, checkpoint, terminal_stage, phase
 from app.storage.sqlite.session import SessionLocal
-from app.models.chat import ChatRequest, DBChatHistory
+from app.models.chat import ChatRequest, ClarificationSelection, DBChatHistory
 from app.services.dataset_manager import DatasetManager
 from app.services.metadata_service import MetadataService
 from app.llm.planner import QueryPlanner
@@ -134,6 +134,15 @@ async def handle_chat_message(request: ChatRequest, connection: Request = None):
 
 @router.post("/message/stream")
 async def stream_chat_message(request: ChatRequest):
+    return chat_stream(request)
+
+
+@router.post("/clarification/stream")
+async def stream_clarification_selection(request: ClarificationSelection):
+    return chat_stream(request)
+
+
+def chat_stream(request):
     control = RequestControl(settings.CHAT_REQUEST_TIMEOUT_SECONDS)
 
     async def stream():
@@ -157,44 +166,50 @@ def process_chat_message(request, db, emit):
         checkpoint()
         original_emit(stage, **payload)
     checkpoint()
-    dataset_id = request.dataset_id
-    project_id = request.project_id
-    user_msg = request.message
-
     from app.services.project_service import ProjectService
+    from app.services.measure_clarification import (
+        choice_payload, fence_choice_publication, pending_choice,
+        require_current_choice, resolve_clarification,
+    )
+
+    project_id = request.project_id
     if not ProjectService.get_project(db, project_id):
         raise HTTPException(status_code=404, detail="Project not found")
 
-    # Whole-database analysis needs a database-level context; table profiles
-    # currently support only concrete table selections.
-    if "::" not in dataset_id and dataset_id.lower().endswith((".db", ".sqlite")):
-        raise HTTPException(
-            status_code=400,
-            detail="Analysis of a whole database is not supported yet. Select a table under the database in the sidebar, then ask your question. You can still ask to join it with other tables."
-        )
+    selection = isinstance(request, ClarificationSelection)
+    choice_reference = None
+    if selection:
+        choice_reference = request.clarification_id
+        state = require_current_choice(db, project_id, choice_reference)
+        selected_plan = state['options'].get(request.option_id)
+        if selected_plan is None:
+            raise HTTPException(400, 'That option is not part of the pending clarification.')
+        user_msg = request.option_id
+        question = state['question']
+    else:
+        dataset_id = request.dataset_id
+        user_msg = question = request.message
+        # Whole database context has no concrete table profile.
+        if "::" not in dataset_id and dataset_id.lower().endswith((".db", ".sqlite")):
+            raise HTTPException(
+                status_code=400,
+                detail="Analysis of a whole database is not supported yet. Select a table under the database in the sidebar, then ask your question. You can still ask to join it with other tables."
+            )
+        if not DatasetManager.get_dataset(db, dataset_id=dataset_id):
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        profile = MetadataService.get_profile(dataset_id)
+        if not profile:
+            raise HTTPException(status_code=404, detail="Dataset profile not found in catalog cache")
 
-    # --- Step 1: Validate dataset and profile exist ---
-    db_dataset = DatasetManager.get_dataset(db, dataset_id=dataset_id)
-    if not db_dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
-
-    profile = MetadataService.get_profile(dataset_id)
-    if not profile:
-        raise HTTPException(status_code=404, detail="Dataset profile not found in catalog cache")
-
-    # --- Step 2: Save user message to chat history ---
     user_history_id = str(uuid.uuid4())
     db_user_msg = DBChatHistory(
-        id=user_history_id,
-        project_id=project_id,
-        role="user",
-        content=user_msg,
-        type="text"
+        id=user_history_id, project_id=project_id, role="user", content=user_msg, type="text",
     )
-    db.add(db_user_msg)
-    db.commit()
+    if not selection:
+        db.add(db_user_msg)
+        db.commit()
+        emit("classifying")
 
-    emit("classifying")
     # Classification and table-selection failures terminate this request.
     # Never turn an unavailable model into a new conversation-mode model call.
     intent = None
@@ -205,24 +220,32 @@ def process_chat_message(request, db, emit):
     requested_analysis=None
     measure_choice=None
     try:
-        from app.services.analysis_context import load_context
-        from app.services.measure_clarification import pending_choice, resolve_clarification
-        from app.services.request_requirements import validate_structured_plan
-        from app.services.planned_analysis import run, validate_context
-        history=load_context(db,project_id)
-        measure_choice=pending_choice(history)
-        with phase('planning'):
-            plan_response=QueryPlanner.plan_query(user_msg,{**profile,'dataset_id':dataset_id},
-                analysis_context=history,diagnostics=planner_diagnostics)
-        checkpoint()
         from app.analysis.operations import validate_plan
+        from app.services.analysis_context import load_context
+        from app.services.planned_analysis import run, validate_context
+
+        if selection:
+            history = None
+            plan_response = {'intent': 'SIMPLE', 'context_action': 'standalone',
+                             'analysis_plan': selected_plan}
+        else:
+            history = load_context(db, project_id)
+            measure_choice = pending_choice(history)
+            with phase('planning'):
+                plan_response = QueryPlanner.plan_query(user_msg, {**profile, 'dataset_id': dataset_id},
+                    analysis_context=history, diagnostics=planner_diagnostics)
+        checkpoint()
         plan_response=validate_plan(plan_response,history=history)
         intent=plan_response['intent']
         requested_analysis=plan_response.get('analysis_plan')
         action=plan_response.get('context_action','standalone')
         clarification_text=None
         if action=='clarify' or plan_response.get('clarification_options'):
+            if measure_choice and action != 'standalone':
+                choice_reference = history['unresolved_request']['message_id']
             requested_analysis,clarification_text,state=resolve_clarification(plan_response,history,user_msg)
+            if requested_analysis and measure_choice:
+                question = measure_choice['question']
             if not requested_analysis:
                 measure_choice=state
             action='standalone' if requested_analysis else 'clarify'
@@ -282,7 +305,7 @@ def process_chat_message(request, db, emit):
     if intent in {'SIMPLE','COMPLEX'} and not agent_result.get('clarification_required') and not agent_result.get('unsupported'):
         from app.services.analysis_package import finalize
         with phase("publication_verification"):
-            agent_result=finalize(agent_result,user_msg,project_id,assistant_id,completion_contract)
+            agent_result=finalize(agent_result,question,project_id,assistant_id,completion_contract)
     elif intent=='CONVERSATION':agent_result['analysis_status']='not_applicable'
     failed = agent_result.pop("failed", False)
     content = agent_result.get("content", "")
@@ -290,7 +313,7 @@ def process_chat_message(request, db, emit):
 
     emit("preparing_answer")
     # Build metadata from agent results (code, chart, raw data)
-    metadata = {"question": user_msg, "user_message_id": user_history_id}
+    metadata = {"question": question, "user_message_id": user_history_id}
     if control:
         metadata.update(request_id=control.id, request_stage=terminal_stage(agent_result, failed),
                         elapsed_ms=control.elapsed())
@@ -301,6 +324,8 @@ def process_chat_message(request, db, emit):
         from app.analysis.operations import sanitize
         metadata['requested_analysis']=sanitize(requested_analysis)
     metadata['analysis_failed']=failed
+    if measure_choice and not selection and not choice_reference and failed:
+        choice_reference = history['unresolved_request']['message_id']
     if failed or agent_result.get('clarification_required'):
         metadata['unresolved_intent']={'question':user_msg,'plan':requested_analysis,
             **({'measure_choice':measure_choice} if measure_choice else {}),
@@ -334,7 +359,7 @@ def process_chat_message(request, db, emit):
     )
     response = {
         "id": assistant_id,
-        "question": user_msg,
+        "question": question,
         "role": "assistant",
         "content": content,
         "type": msg_type,
@@ -343,9 +368,20 @@ def process_chat_message(request, db, emit):
         **({"elapsed_ms": control.elapsed()} if control else {}),
         **{k: v for k, v in agent_result.items() if k not in ("content", "type")},
     }
+    if 'measure_choice' in metadata.get('unresolved_intent', {}):
+        response['clarification'] = choice_payload(assistant_id, measure_choice)
+    if selection and failed:
+        # The saved choice remains available after a transient calculation error.
+        return {"role": "assistant", "type": "text", "content": content,
+                "analysis_status": agent_result.get("analysis_status", "failed")}, failed
+
     # Potentially slow inserts/lock acquisition stay outside the publication fence.
     # If they outlive the budget, SessionLocal rolls back the uncommitted row.
     emit("publishing")
+    if choice_reference:
+        fence_choice_publication(db, project_id, choice_reference)
+    if selection:
+        db.add(db_user_msg)
     db.add(db_assistant_msg)
     db.flush()
     with control.publication() if control else nullcontext():

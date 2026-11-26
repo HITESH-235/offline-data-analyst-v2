@@ -1,11 +1,55 @@
 """Persist a choice between typed calculations without executing either draft."""
+import json
+
+from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import update
+
+from app.models.project import DBProject
+from app.services.analysis_context import latest_assistant
+from app.services.request_control import checkpoint
 
 from app.analysis.operations import ContractError, PlannerEnvelope, validate_plan, validation_issue
 
 
 def pending_choice(history):
     return ((history or {}).get('unresolved_request') or {}).get('measure_choice')
+
+
+def choice_payload(message_id, state):
+    return {
+        'id': message_id,
+        'options': [{'id': field, 'label': field} for field in state['options']],
+    }
+
+
+def current_choice(db, project_id):
+    latest = latest_assistant(db, project_id)
+    if latest:
+        try:
+            meta = json.loads(latest.metadata_json or '{}')
+        except ValueError:
+            return None, None
+        state = pending_choice({'unresolved_request': meta.get('unresolved_intent')})
+        if state:
+            return latest, state
+    return None, None
+
+
+def require_current_choice(db, project_id, clarification_id):
+    latest, state = current_choice(db, project_id)
+    if not latest or latest.id != clarification_id:
+        raise HTTPException(409, 'This clarification is no longer pending in this project.')
+    return state
+
+
+def fence_choice_publication(db, project_id, clarification_id):
+    # Start a SQLite write transaction before re-reading the latest answer.
+    # The project row stays unchanged. All assistant writes serialize against
+    # this check until the caller commits the user choice and report together.
+    db.execute(update(DBProject).where(DBProject.id == project_id).values(id=DBProject.id))
+    checkpoint()
+    require_current_choice(db, project_id, clarification_id)
 
 
 def validate_clarification(value, history):

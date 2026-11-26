@@ -139,6 +139,20 @@ def delete_saved_analysis(project_id: str, analysis_id: str, db: Session = Depen
     return None
 
 
+@router.get("/{project_id}/pending-clarification")
+def get_pending_clarification(project_id: str, db: Session = Depends(get_db)):
+    from app.services.measure_clarification import choice_payload, current_choice
+
+    if not ProjectService.get_project(db, project_id):
+        raise HTTPException(404, "Project not found")
+    latest, state = current_choice(db, project_id)
+    if not latest:
+        return None
+    return {"id": latest.id, "role": latest.role, "content": latest.content,
+            "type": latest.type, "analysis_status": "clarification",
+            "clarification": choice_payload(latest.id, state)}
+
+
 @router.get("/{project_id}/messages")
 def list_project_messages(project_id: str, before: str = None, db: Session = Depends(get_db)):
     from sqlalchemy import and_, or_

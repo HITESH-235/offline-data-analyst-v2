@@ -2,14 +2,18 @@
 import copy
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from fastapi import HTTPException
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from unittest.mock import patch
 
 from app.api.v1.chat import process_chat_message
-from app.api.v1.projects import list_saved_analyses
-from app.models.chat import ChatRequest
+from app.api.v1.projects import get_pending_clarification, list_saved_analyses
+from app.models.chat import ChatRequest, ClarificationSelection, DBChatHistory
 from app.models.project import DBProject
 from app.services.analysis_context import load_context
 from app.storage.sqlite.session import Base
@@ -108,6 +112,93 @@ class MeasureClarificationTest(Offline):
             saved, = list_saved_analyses('test', db)
         self.assertEqual(saved['analysisPackage'], package)
         self.assertIsNone(self.state())
+
+    def select(self, clarification_id, option_id='accepted', project_id='test', emit=lambda _: None):
+        with Session(self.engine) as db:
+            request = ClarificationSelection(project_id=project_id, clarification_id=clarification_id,
+                                             option_id=option_id)
+            return process_chat_message(request, db, emit)[0]
+
+    def test_click_restores_public_choices_and_runs_original_report_without_models(self):
+        first = self.open_choice(qualified=True)
+        with Session(self.engine) as db:
+            pending = get_pending_clarification('test', db)
+        self.assertEqual(pending['clarification'], first['clarification'])
+        self.assertEqual(pending['clarification']['options'], [
+            {'id': 'quoted', 'label': 'quoted'}, {'id': 'accepted', 'label': 'accepted'}])
+        locked_output = self.state()['options']['accepted']['outputs'][0]
+        locked_output['parameters']['measures'][0]['column'] = 'accepted'
+        with patch('app.api.v1.chat.QueryPlanner.plan_query') as planner, patch('app.api.v1.chat.Agent.run') as agent:
+            result = self.select(pending['id'])
+        planner.assert_not_called()
+        agent.assert_not_called()
+        self.assertEqual(result['question'], first['question'])
+        self.assert_accepted_report(result, locked_output)
+        with Session(self.engine) as db:
+            self.assertIsNone(get_pending_clarification('test', db))
+        with self.assertRaises(HTTPException) as rejected:
+            self.select(pending['id'])
+        self.assertEqual(rejected.exception.status_code, 409)
+
+    def test_unknown_cross_project_and_superseded_selections_do_not_calculate(self):
+        first = self.open_choice()
+        with Session(self.engine) as db:
+            db.add(DBProject(id='other', name='Other'))
+            db.commit()
+        with patch('app.services.planned_analysis.run') as run, patch('app.api.v1.chat.QueryPlanner.plan_query') as planner:
+            for project, option, code in [('other', 'accepted', 409), ('test', 'unknown', 400)]:
+                with self.assertRaises(HTTPException) as rejected:
+                    self.select(first['id'], option, project)
+                self.assertEqual(rejected.exception.status_code, code)
+        run.assert_not_called()
+        planner.assert_not_called()
+        successor = self.reply(invalid_field='phantom')
+        self.assertEqual(successor['clarification']['id'], successor['id'])
+        with self.assertRaises(HTTPException) as rejected:
+            self.select(first['id'])
+        self.assertEqual(rejected.exception.status_code, 409)
+        with Session(self.engine) as db:
+            self.assertEqual(list_saved_analyses('test', db), [])
+            self.assertEqual(db.query(DBChatHistory).filter_by(project_id='other').count(), 0)
+
+    def test_concurrent_selections_publish_only_one_report_and_user_turn(self):
+        pending = self.open_choice()
+        ready = Barrier(2, timeout=10)
+
+        def race(option):
+            def emit(stage):
+                if stage == 'publishing':
+                    ready.wait()
+            try:
+                return self.select(pending['id'], option, emit=emit)['analysis_status']
+            except HTTPException as error:
+                return error.status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(race, ['accepted', 'quoted']))
+        self.assertCountEqual(outcomes, ['complete', 409])
+        with Session(self.engine) as db:
+            self.assertEqual(len(list_saved_analyses('test', db)), 1)
+            self.assertEqual(db.query(DBChatHistory).filter_by(project_id='test').count(), 4)
+
+    def test_stopped_selection_keeps_pending_choice_and_can_retry(self):
+        from app.services.request_control import RequestControl, RequestStopped, current_request
+
+        pending = self.open_choice()
+        control = RequestControl(10)
+        token = current_request.set(control)
+        try:
+            def stop(stage):
+                if stage == 'publishing':
+                    control.stop('cancelled')
+            with self.assertRaises(RequestStopped):
+                self.select(pending['id'], emit=stop)
+        finally:
+            current_request.reset(token)
+        with Session(self.engine) as db:
+            self.assertEqual(list_saved_analyses('test', db), [])
+            self.assertEqual(get_pending_clarification('test', db)['id'], pending['id'])
+        self.assertEqual(self.select(pending['id'])['analysis_status'], 'complete')
 
     def test_valid_correction_reuses_original_scope_after_reload(self):
         first = self.open_choice()

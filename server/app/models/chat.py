@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Column, String, DateTime, ForeignKey
 from app.storage.sqlite.session import Base
 from typing import Optional, Dict, Any
@@ -38,3 +38,10 @@ class ChatRequest(BaseModel): # used when user sends chat message (to backend)
     project_id: str
     dataset_id: str
     message: str
+
+class ClarificationSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str
+    clarification_id: str = Field(min_length=1, max_length=100)
+    option_id: str = Field(min_length=1, max_length=1000)

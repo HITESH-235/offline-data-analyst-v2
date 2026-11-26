@@ -27,6 +27,12 @@ def code_facts(code):
     return facts
 
 
+def latest_assistant(db, project_id):
+    return db.query(DBChatHistory).filter(
+        DBChatHistory.project_id == project_id, DBChatHistory.role == 'assistant'
+    ).order_by(DBChatHistory.created_at.desc(), DBChatHistory.id.desc()).first()
+
+
 def load_context(db, project_id):
     valid=func.json_valid(DBChatHistory.metadata_json)==1
     safe=case((valid,DBChatHistory.metadata_json),else_='{}')
@@ -63,7 +69,7 @@ def load_context(db, project_id):
             if len(history)==3:break
         except (ValueError,TypeError):continue
     result={'recent_successes':history}
-    latest=db.query(DBChatHistory).filter(DBChatHistory.project_id==project_id,DBChatHistory.role=='assistant').order_by(DBChatHistory.created_at.desc(),DBChatHistory.id.desc()).first()
+    latest=latest_assistant(db,project_id)
     if latest:
         try:
             meta=json.loads(latest.metadata_json or '{}');request=meta.get('requested_analysis') or {}
