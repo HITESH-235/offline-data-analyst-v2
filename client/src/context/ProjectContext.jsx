@@ -34,6 +34,8 @@ export const ProjectProvider = ({ children }) => {
   const pendingProjects = useRef(new Set());
   const [isLoading, setIsLoading] = useState(false);
   const chatLoading = chatHistory.some((message) => message.pending);
+  const clarificationMessage = chatHistory.findLast(message => message.role === "assistant" && message.savedMessageId);
+  const chatDatasetId = activeDatasetId ?? clarificationMessage?.clarification?.dataset_id;
 
   const deleteSavedAnalysis = async (projectId, analysisId) => {
     const response = await fetch(`${BACKEND_URL}/projects/${encodeURIComponent(projectId)}/analyses/${encodeURIComponent(analysisId)}`, { method: 'DELETE' });
@@ -176,18 +178,37 @@ export const ProjectProvider = ({ children }) => {
     }
   };
 
-  // 8. Post Chat Message
-  const sendChatMessage = async (msg) => {
-    if (!activeProjectId || !isAnalysisSource(activeDatasetId, datasets)) return;
+  // Restore only the actionable turn. The rest of the conversation remains in Past chats.
+  useEffect(() => {
+    if (!activeProjectId) return;
+    const projectId = activeProjectId;
+    const controller = new AbortController();
+    fetch(`${BACKEND_URL}/projects/${encodeURIComponent(projectId)}/pending-clarification`,
+      { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(message => {
+        if (!message || controller.signal.aborted || pendingProjects.current.has(projectId)) return;
+        setHistoryByProject(previous => {
+          if (previous[projectId]?.length) return previous;
+          return { ...previous, [projectId]: [{ ...message, savedMessageId: message.id }] };
+        });
+      })
+      .catch(() => {}); // A missing restoration response should not block new chat.
+    return () => controller.abort();
+  }, [activeProjectId]);
+
+  // 8. Post a typed chat message or select a saved clarification option.
+  const sendChatMessage = async (msg, selection) => {
+    if (!activeProjectId || (!selection && !isAnalysisSource(chatDatasetId, datasets))) return;
     const projId = activeProjectId;
-    const dsId = activeDatasetId;
+    const dsId = chatDatasetId;
     if (pendingProjects.current.has(projId)) return;
     pendingProjects.current.add(projId);
 
     const id = crypto.randomUUID();
     const pendingId = id + "-reply";
     const startedAt = performance.now();
-    const datasetName = datasets.find((dataset) => dataset.id === dsId)?.filename || dsId;
+    const datasetName = selection ? null : datasets.find((dataset) => dataset.id === dsId)?.filename || dsId;
     const updateHistory = (update) => setHistoryByProject((previous) => ({
       ...previous,
       [projId]: update(previous[projId] ?? []),
@@ -203,11 +224,15 @@ export const ProjectProvider = ({ children }) => {
 
     const watchdog = requestWatchdog((Number(import.meta.env.VITE_CHAT_REQUEST_TIMEOUT_SECONDS) || 135) * 1000);
     try {
-      const response = await watchdog.wait(fetch(`${BACKEND_URL}/chat/message/stream`, {
+      const endpoint = selection ? "clarification" : "message";
+      const body = selection
+        ? { project_id: projId, clarification_id: selection.clarificationId, option_id: selection.optionId }
+        : { project_id: projId, dataset_id: dsId, message: msg };
+      const response = await watchdog.wait(fetch(`${BACKEND_URL}/chat/${endpoint}/stream`, {
         signal: watchdog.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id: projId, dataset_id: dsId, message: msg }),
+        body: JSON.stringify(body),
       }));
       const serverBudget = Number(response.headers.get("X-Request-Timeout-Seconds"));
       if (serverBudget > 0) watchdog.setBudget((serverBudget + 5) * 1000);
@@ -227,6 +252,10 @@ export const ProjectProvider = ({ children }) => {
             const event = JSON.parse(line);
             if (event.stage === "unsupported" || event.stage === "completed" || event.stage === "failed" || event.stage === "incomplete" || event.stage === "clarification" || event.stage === "timed_out" || event.stage === "cancelled") {
               const result = event.result ?? {};
+              if (selection && event.status_code === 409) {
+                updateHistory(messages => messages.map(message => message.clarification?.id === selection.clarificationId
+                  ? { ...message, clarification: null } : message));
+              }
               updateReply({
                 ...result,
                 id: pendingId,
@@ -291,12 +320,15 @@ export const ProjectProvider = ({ children }) => {
       chatHistory,
       isLoading,
       chatLoading,
+      chatDatasetId,
+      clarificationMessage,
       createProject,
       renameProject,
       deleteProject,
       selectProject,
       selectDataset,
       sendChatMessage,
+      selectClarification: (clarificationId, option) => sendChatMessage(option.label, { clarificationId, optionId: option.id }),
       loadSavedAnalyses,
       deleteSavedAnalysis,
       loadChatHistory,

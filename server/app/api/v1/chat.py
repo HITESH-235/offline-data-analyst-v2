@@ -243,7 +243,7 @@ def process_chat_message(request, db, emit):
         if action=='clarify' or plan_response.get('clarification_options'):
             if measure_choice and action != 'standalone':
                 choice_reference = history['unresolved_request']['message_id']
-            requested_analysis,clarification_text,state=resolve_clarification(plan_response,history,user_msg)
+            requested_analysis,clarification_text,state=resolve_clarification(plan_response,history,user_msg,dataset_id)
             if requested_analysis and measure_choice:
                 question = measure_choice['question']
             if not requested_analysis:

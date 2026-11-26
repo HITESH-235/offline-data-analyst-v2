@@ -29,7 +29,7 @@ function ChatProgress({ message }) {
 }
 
 export const ChatPanel = ({ datasetName, onOpenResult }) => {
-  const { chatHistory, sendChatMessage, chatLoading, activeDatasetId, activeProjectId, loadChatHistory } = useProject();
+  const { chatHistory, sendChatMessage, selectClarification, chatLoading, chatDatasetId, clarificationMessage, activeProjectId, loadChatHistory } = useProject();
   const [showPast, setShowPast] = useState(false);
   const [past, setPast] = useState(null);
   const [pastError, setPastError] = useState('');
@@ -72,7 +72,7 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
   const [inputText, setInputText] = useState("");
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
-  const canSend = Boolean(activeDatasetId && activeProjectId) && !chatLoading;
+  const canSend = Boolean(chatDatasetId && activeProjectId) && !chatLoading;
 
   const handleSend = (e) => {
     e.preventDefault();
@@ -106,8 +106,8 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
         {showPast && !visibleHistory.length ? <p>{loadingPast ? "" : "No saved messages for this project."}</p> : visibleHistory.length === 0 ? (
           <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center", height: "100%", flexDirection: "column", color: "var(--text-muted)", fontSize: "13px", gap: "8px" }}>
             <Bot size={36} color="var(--accent-color)" />
-            <span>{activeDatasetId ? "Start with a question about your data." : "Choose a dataset in Projects."}</span>
-            {activeDatasetId && ["Summarize this dataset.", "Which columns have missing values?"].map((question) => (
+            <span>{chatDatasetId ? "Start with a question about your data." : "Choose a dataset in Projects."}</span>
+            {chatDatasetId && ["Summarize this dataset.", "Which columns have missing values?"].map((question) => (
               <button
                 key={question}
                 type="button"
@@ -201,6 +201,17 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>{chatContent(msg.content ?? "", canOpen)}</ReactMarkdown>
                   </div>
 
+                  {!showPast && msg === clarificationMessage && msg.clarification && (
+                    <div className="chat-clarification-options" role="group" aria-label="Clarification choices">
+                      {msg.clarification.options.map(option => (
+                        <button key={option.id} type="button" className="btn btn-secondary" disabled={chatLoading}
+                          onClick={() => selectClarification(msg.clarification.id, option)}>
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {canOpen && (
                     <button
                       type="button"
@@ -239,7 +250,7 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
           rows={2}
           aria-label="Question for the analyst"
           className="input-text"
-          placeholder={activeDatasetId ? "Ask a question about your data…" : "Select a dataset first"}
+          placeholder={chatDatasetId ? "Ask a question about your data…" : "Select a dataset first"}
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           onKeyDown={(e) => {
@@ -247,7 +258,7 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
               handleSend(e);
             }
           }}
-          disabled={!activeDatasetId}
+          disabled={!chatDatasetId}
         />
         <button
           className="btn btn-primary"

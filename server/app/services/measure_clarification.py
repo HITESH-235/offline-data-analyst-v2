@@ -19,6 +19,7 @@ def pending_choice(history):
 def choice_payload(message_id, state):
     return {
         'id': message_id,
+        **({'dataset_id': state['dataset_id']} if state.get('dataset_id') else {}),
         'options': [{'id': field, 'label': field} for field in state['options']],
     }
 
@@ -111,7 +112,7 @@ def validate_clarification(value, history):
         raise validation_issue(error, value, '$') from None
 
 
-def resolve_clarification(envelope, history, question):
+def resolve_clarification(envelope, history, question, dataset_id=None):
     """Return a locked plan or a text response and the state to persist."""
     previous = pending_choice(history)
     reply = envelope.get('clarification_reply')
@@ -125,6 +126,8 @@ def resolve_clarification(envelope, history, question):
         state = previous
     elif envelope.get('clarification_options'):
         state = {'question': question, 'options': envelope['clarification_options'], 'prompts': 0}
+        if dataset_id:
+            state['dataset_id'] = dataset_id
         prefix = ''
     else:
         return None, envelope.get('clarification') or 'Please clarify the calculation and source.', None
