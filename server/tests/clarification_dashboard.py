@@ -23,6 +23,7 @@ os.environ.update(
 
 from app.llm.client import OllamaClient
 from app.models.project import DBProject
+from app.services.metadata_service import MetadataService
 from app.services.request_control import current_request
 from app.storage.sqlite.session import SessionLocal
 from main import app
@@ -30,6 +31,7 @@ from main import app
 fixtures = Path(__file__).parent / "fixtures" / "clarification_dashboard"
 cases = json.loads((fixtures / "cases.json").read_text())
 drafts = {}
+documented = {}
 for case in cases:
     dataset = case["dataset"]
     path = ":memory:" if dataset.endswith(".csv") else root / "datasets" / dataset.split("::")[0]
@@ -42,6 +44,7 @@ for case in cases:
                 csv.writer(output).writerows([[column[0] for column in rows.description], *rows])
     options = {}
     for field, option in case["options"].items():
+        documented.setdefault(option["tables"][-1], {})[field] = case["unit"]
         options[field] = {
             "source": {"tables": option["tables"], "join_keys": option.get("joins", [])},
             "chart_scope": {"preference": case["chart"]},
@@ -52,7 +55,7 @@ for case in cases:
                              "value_type": "date", "date_part": "date"}
                             for op, day in ((">=", "2025-01-01"), ("<", "2026-01-01"))],
                 "measures": [{"id": "volume", "column": field, "operation": "sum",
-                              "unit": case["unit"], "label": "Volume"}],
+                              "label": case["label"]}],
             }}],
         }
     drafts[case["question"]] = {
@@ -62,6 +65,15 @@ with SessionLocal() as db:
     db.add_all(DBProject(id=str(i), name=case["project"]) for i, case in enumerate(cases))
     db.commit()
 (root / "expectations.json").write_text(json.dumps(cases))
+
+
+@app.on_event("startup")
+def document_fixture_units():
+    for dataset_id, units in documented.items():
+        profile = MetadataService.get_profile(dataset_id)
+        profile["documented_semantics"] = {"units": units}
+        Path(MetadataService._get_profile_path(dataset_id)).write_text(json.dumps(profile))
+    MetadataService.generate_catalog_index()
 
 
 def fixture_model(*, prompt, **_):

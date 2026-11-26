@@ -134,11 +134,15 @@ export function makeChart(model, type, x, y, ranking, limit = 10) {
   }
   const teal = '#007D73';
   const base = { marker: { color: teal }, hoverlabel: { bgcolor: '#14212B', font: { color: '#FFFFFF' } } };
+  const formatMeasure = (value, column) => {
+    const unit = model.units?.[column];
+    return formatValue(value) + (unit ? (unit === '%' ? '%' : ` ${unit}`) : '');
+  };
   let traces = [], details = [], title = '', xLabel = x, yLabel = y, omitted = 0;
   if (type === 'bar') {
     const rows = ranking.slice(0, limit);
     const percentage = model.units?.[y] === '%';
-    details = rows.map(row => `${row.label}: ${percentage ? row.value.toFixed(6) + '%' : formatValue(row.value)}`);
+    details = rows.map(row => `${row.label}: ${percentage ? row.value.toFixed(6) + '%' : formatMeasure(row.value, y)}`);
     title = `Top ${rows.length} ${x} by ${y}`;
     xLabel = y; yLabel = x;
     traces = [{ ...base, type: 'bar', orientation: 'h', x: rows.map(row => row.value), y: rows.map((_, i) => i),
@@ -151,7 +155,7 @@ export function makeChart(model, type, x, y, ranking, limit = 10) {
     const rows = model.data.map((row, index) => ({ x: type === 'line' ? dateValue(row[x]) : row[x], y: row[y], label: row[x], index }))
       .filter(row => Number.isFinite(row.x) && Number.isFinite(row.y));
     if (type === 'line') rows.sort((a, b) => a.x - b.x);
-    details = rows.map(row => `${x}: ${formatValue(row.label)} · ${y}: ${formatValue(row.y)}`);
+    details = rows.map(row => `${x}: ${formatMeasure(row.label, x)} · ${y}: ${formatMeasure(row.y, y)}`);
     title = type === 'line' ? `${y} over time` : `${y} versus ${x}`;
     traces = [{ ...base, type: 'scatter', mode: type === 'line' ? 'lines+markers' : 'markers',
       x: rows.map(row => type === 'line' ? new Date(row.x).toISOString() : row.x), y: rows.map(row => row.y),

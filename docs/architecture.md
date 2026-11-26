@@ -8,7 +8,7 @@ V2 is a general analyst for local tabular data. It uses the selected table's sch
 2. The planner specifies the source, grain, filters, measures, units, and presentation. Follow-up changes are checked against the successful saved specification. An unresolved choice retains its scope so the selected option can resume the calculation.
 3. Typed operations verify the source and grain and produce evidence for publication. Charts use verified result values. Reopening loads the stored package and calculation details without another model request.
 
-Dataset documentation supplies business definitions and units. Ambiguous definitions call for clarification before calculation.
+Dataset documentation supplies business definitions and units. Ambiguous definitions call for clarification before calculation. For typed sums, means, minima, and maxima, the executor uses the bound source column's documented unit when the plan leaves it open. Counts do not inherit the input unit. A conflicting unit in the plan requires an explicit conversion. The saved calculation evidence carries the resolved unit into table headers and chart hover.
 
 When a measure clarification contains saved choices, chat shows them again after reload. The selection sends the clarification and option IDs for the current project. The server revalidates the stored plan and checks that the clarification is still pending at publication. Choosing a button uses zero model calls. Typed replies retain their two-prompt limit.
 

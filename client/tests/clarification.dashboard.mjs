@@ -67,6 +67,8 @@ async function checkReport(test) {
   const table = await until(`document.querySelector('.result-workspace tbody tr') &&
     [...document.querySelectorAll('.result-workspace tbody tr')]
       .map(row => [...row.cells].map(cell => cell.innerText))`);
+  const header = test.label.includes(test.unit) ? test.label : `${test.label} (${test.unit})`;
+  assert.equal(await evaluate('document.querySelector(".result-workspace th:last-child").innerText.trim()'), header);
   assert.deepEqual(byGroup(table.map(([group, volume]) => [group, Number(volume.replace(/[^0-9.-]/g, ""))])), test.expected);
   const chart = buttons("Chart", 'document.querySelector(".result-toolbar")');
   if (test.chart === "disabled") {
@@ -74,6 +76,7 @@ async function checkReport(test) {
   } else {
     await click(chart);
     const trace = await until('document.querySelector(".result-workspace .js-plotly-plot")?.data?.[0]');
+    assert.ok(trace.hovertemplate.includes(test.unit), trace.hovertemplate);
     const [groups, values] = trace.orientation === "h" ? [trace.customdata, trace.x] : [trace.x, trace.y];
     assert.deepEqual(byGroup(groups.map((group, i) => [group, values[i]])), test.expected);
   }
@@ -133,7 +136,8 @@ try {
       [[plan.date, ">=", "2025-01-01"], [plan.date, "<", "2026-01-01"]]);
     assert.equal(output.parameters.measures[0].column, test.choice);
     assert.equal(output.parameters.measures[0].operation, "sum");
-    assert.deepEqual(output.result.units, { Volume: test.unit });
+    assert.equal(output.parameters.measures[0].unit, test.unit);
+    assert.deepEqual(output.result.units, { [test.label]: test.unit });
     assert.equal(saved.analysisPackage.chart_scope.preference, test.chart);
     const { messages } = await get(`/projects/${index}/messages`);
     assert.equal(messages.length, 4);

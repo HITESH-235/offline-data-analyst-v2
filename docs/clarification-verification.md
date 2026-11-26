@@ -36,4 +36,4 @@ node client/tests/clarification.dashboard.mjs "$fixture_root" \
   http://127.0.0.1:5173 http://127.0.0.1:8000/api/v1 http://127.0.0.1:19229
 ```
 
-The runner reloads each pending clarification, double-clicks a choice, checks the rendered table against independent SQLite results, and reopens the only saved report. It checks chart values or the absence of chart controls according to the saved preference. Reported latency runs from the click until Open result becomes available. The request diagnostics separately report backend elapsed time and zero model calls on selection.
+The runner reloads each pending clarification, double-clicks a choice, checks the rendered table against independent SQLite results, and reopens the only saved report. It checks the documented unit in the saved data, table header, and chart hover across joined SQLite and flat-file reports. The no-chart case checks that the table remains available without chart controls. Reported latency runs from the click until Open result becomes available. The request diagnostics separately report backend elapsed time and zero model calls on selection.

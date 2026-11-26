@@ -141,3 +141,22 @@ test('a distinct-count ID is a measure while raw IDs remain excluded',()=>{
  const model=inspectResult(result);assert.deepEqual(model.numbers,['CustomerID']);assert.equal(model.preferred,'bar');
  const raw=inspectResult({...result,analysis_kind:undefined,measure_provenance:{}});assert.ok(raw.ids.includes('CustomerID'));
 });
+
+test('line and scatter hover keep the saved typed measure units', () => {
+ const groups = ['2025-01-01', '2025-02-01'];
+ const result = {
+  analysis_kind: 'aggregation', columns: ['day', 'Pressure', 'Converted flow'],
+  data: [{ day: groups[0], Pressure: 4, 'Converted flow': 20 },
+         { day: groups[1], Pressure: 10, 'Converted flow': 30 }],
+  units: { Pressure: 'kPa', 'Converted flow': 'L/min' },
+  measure_provenance: {
+   Pressure: { role: 'measure', operation: 'mean' },
+   'Converted flow': { role: 'measure', operation: 'sum' },
+  },
+ };
+ const model = inspectResult(JSON.parse(JSON.stringify(result)));
+ const line = makeChart(model, 'line', 'day', 'Pressure', []);
+ assert.match(line.traces[0].customdata[0], /4 kPa/);
+ const scatter = makeChart(model, 'scatter', 'Pressure', 'Converted flow', []);
+ assert.match(scatter.traces[0].customdata[0], /4 kPa.*20 L\/min/);
+});
