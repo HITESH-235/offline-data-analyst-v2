@@ -1,0 +1,185 @@
+import json
+import logging
+from typing import Dict, Any
+from app.llm.client import OllamaClient
+
+logger = logging.getLogger(__name__)
+
+# The typed schema is static. Build it outside individual request budgets.
+from app.analysis.operations import planner_instructions
+PLANNER_CONTRACT = planner_instructions()
+STANDALONE_PLANNER_CONTRACT = planner_instructions(can_inherit=False)
+
+class QueryPlanner:
+    @staticmethod
+    def plan_query(user_query: str, profile: Dict[str, Any], analysis_context=None, diagnostics=None) -> Dict[str, Any]:
+        """
+        Classifies user query intent using schema info.
+        Returns plan dictionary containing intent, reasoning, and operation parameters.
+        """
+        from app.services.metadata_service import MetadataService
+        from app.services.output_identity import planner_history
+
+        def compact(value):
+            return json.dumps(value, separators=(',', ':'), ensure_ascii=False)
+
+        selected = profile.get('dataset_id')
+        schema_desc = compact({column: profile.get('data_types', {}).get(column, 'unknown')
+                               for column in profile.get('columns', [])})
+        history = planner_history(analysis_context or {'recent_successes': []})
+        from app.services.measure_clarification import pending_choice
+        pending = pending_choice(history)
+        if pending:
+            # The backend keeps the full plans. The model only resolves the choice.
+            unresolved = history['unresolved_request']
+            history['unresolved_request'] = {
+                'question': pending['question'],
+                'measure_choices': list(pending['options']),
+                'clarification_prompts': pending['prompts'],
+            }
+        can_inherit = any((entry.get('analysis') or {}).get('plan')
+                          for entry in history.get('recent_successes', []))
+        history_text = compact(history)
+
+        catalog = MetadataService.get_catalog_index()
+        from app.services.category_context import observed_category_context
+        observed = observed_category_context(profile, catalog)
+        catalog_text = compact({
+            'tables': {name: {'columns': info.get('columns', []),
+                              'documented_semantics': info.get('documented_semantics', {})}
+                       for name, info in catalog.get('tables', {}).items()},
+            'relationships': catalog.get('relationships', []),
+        })
+        default_source = compact({'tables': [selected]}) if selected else 'none'
+        prompt = (
+            f'Catalog: {catalog_text}\n'
+            f'History (unresolved intent is unverified): {history_text}\n'
+            f'Default source: {default_source}\n'
+            f'Default source column types: {schema_desc}\n'
+            f'{observed}'
+            f'Question: {user_query}'
+        )
+
+        logger.info(f"Classifying query intent: '{user_query}'")
+        
+        from app.analysis.operations import validate_plan, sanitize, ContractError
+        diagnostics=diagnostics if diagnostics is not None else []
+        system = PLANNER_CONTRACT if can_inherit else STANDALONE_PLANNER_CONTRACT
+        if catalog.get('relationships'):
+            system += (
+                '\nFor parent values with separate child sums retaining every eligible parent, use entity_rollup, '
+                'not ordinary aggregation. Params={parent_table,entity_key,parent_values?:[{column,label,unit?}],'
+                'filters?:[P],children:[{table,foreign_key,column,label,unit?,filters?:[P],no_match:zero|null,'
+                'missing_amounts:ignore|propagate}],chart_measure?:child_label}. Use bare column names scoped to '
+                'each table, explicit catalog table IDs and direct declared FKs. Sum one column per child before '
+                'left joining. Use zero only for no matching rows when requested. For ordinary sums, ignore skips null amounts and '
+                'all-null groups stay null; propagate yields null if any matching amount is missing. Supports per-entity bar charts.'
+            )
+        if any(info.get('documented_semantics') for info in catalog.get('tables', {}).values()):
+            system += (
+                '\nIf a requested business measure has multiple plausible documented fields, do not pick one. '
+                'Return SIMPLE with context_action=clarify and clarification_options mapping each exact measure '
+                'column to its complete Plan. Keep the requested period, grouping, units and display in every '
+                'option; use the documented source and dates for each measure. No analysis_plan yet.'
+            )
+        if pending:
+            system += (
+                '\nFor a reply to measure_choices return SIMPLE, context_action=clarify, '
+                'clarification_reply:{choice:exact_column} for a clear selection, '
+                '{invalid_field:requested_column} for a nonexistent field, or {} if still unclear. '
+                'Do not regenerate options for a reply. For a new independent request use standalone, '
+                'including if its own measures need clarification_options.'
+            )
+        base_prompt_length = len(prompt)
+        original=None;original_error_path=None
+        for attempt in range(2):
+            # Transport/auth errors are not schema failures and must never cause another call.
+            decoded=None
+            from app.services.request_control import report_progress, model_metadata
+            report_progress("repairing_plan" if attempt else "planning")
+            with model_metadata(purpose='schema_repair' if attempt else 'planning',
+                                prompt_sections_characters={'system_contract':len(system),
+                                    'dataset_schema':len(schema_desc), 'history':len(history_text),
+                                    'catalog':len(catalog_text), 'question':len(user_query),
+                                    'observed_categories':len(observed),
+                                    'repair_addition':len(prompt)-base_prompt_length,
+                                    'user_prompt_total':len(prompt)}):
+                raw_response=OllamaClient.call_model(prompt=prompt,system_prompt=system,json_format=True,
+                    **({'optional_context': observed} if observed else {}))
+            try:
+                try:decoded=json.loads(raw_response)
+                except (json.JSONDecodeError,TypeError) as error:raise ContractError('$','invalid JSON: '+str(error)) from None
+                plan=validate_plan(decoded,history=analysis_context or {})
+                if attempt and original is not None:
+                    from app.analysis.operations import guard_repair
+                    guard_repair(original,decoded,original_error_path,history=analysis_context or {})
+                if plan.get('analysis_plan') and plan.get('context_action')=='inherit':
+                    from app.services.specification_context import validate_followup
+                    validate_followup(plan['analysis_plan'],analysis_context or {},plan.get('reference_message_id'),plan.get('changed_fields',[]))
+            except (ValueError,TypeError) as error:
+                from app.services.output_identity import OutputIdentityError
+                diagnostic={'attempt':attempt+1,'accepted':False,'error':sanitize(str(error)),
+                            'output':sanitize(decoded if decoded is not None else raw_response)}
+                diagnostics.append(diagnostic)
+                logger.info('Planner diagnostic: %s',json.dumps(diagnostic))
+                if isinstance(error,OutputIdentityError):raise
+                if not attempt:original=decoded;original_error_path=getattr(error,"path",None)
+                if attempt:raise ValueError('Planner schema repair exhausted after one attempt. '+str(error)) from None
+                prompt += ('\nSingle repair: '+str(error)+
+                           '\nRejected: '+json.dumps(sanitize(decoded if decoded is not None else raw_response),separators=(',',':'))+
+                           '\nCorrect representation only; preserve all requested semantics.')
+                continue
+            diagnostic={'attempt':attempt+1,'accepted':True,'output':sanitize(plan)}
+            diagnostics.append(diagnostic);logger.info('Planner diagnostic: %s',json.dumps(diagnostic))
+            return plan
+
+class CodeGenerator:
+    @staticmethod
+    def generate_code(user_query: str, profile: Dict[str, Any]) -> str:
+        """
+        Generates Python code for complex analysis queries.
+        """
+        # Format schema metadata
+        cols = profile.get("columns", [])
+        types = profile.get("data_types", {})
+        
+        schema_lines = []
+        for col in cols:
+            dtype = types.get(col, "unknown")
+            schema_lines.append(f"- '{col}' ({dtype})")
+        schema_desc = "\n".join(schema_lines)
+        
+        system_prompt = (
+            "You are an expert Python data analyst. Generate safe, self-contained Python code "
+            "to answer the user's question. A pandas DataFrame named `df` is already pre-loaded "
+            "in the global scope.\n\n"
+            "Rules:\n"
+            "1. Operate ONLY on the pre-loaded global variable `df`.\n"
+            "2. Print findings or outputs using standard print() calls.\n"
+            "3. MATHEMATICAL ACCURACY: Always use explicit parentheses `(...)` around numerators (e.g. `(numerator_left + numerator_right) / denominator`). Never write `a + b / c` without parentheses!\n"
+            "4. If visualization is requested, write a plotly interactive plot or matplotlib figure "
+            "to the file path `output_chart.html` or `output_chart.png`.\n"
+            "5. Return ONLY executable Python code. Do not wrap in markdown or add explanations. "
+            "Do not import forbidden libraries (os, sys, subprocess, requests, socket)."
+        )
+        
+        prompt = (
+            f"Dataset columns:\n{schema_desc}\n\n"
+            f"User request: {user_query}\n\n"
+            "Generate the Python script now:"
+        )
+        
+        logger.info(f"Generating Python code snippet for: '{user_query}'")
+        raw_code = OllamaClient.call_model(prompt=prompt, system_prompt=system_prompt)
+        
+        # Clean markdown wrappers if present
+        clean_code = raw_code.strip()
+        if clean_code.startswith("```python"):
+            clean_code = clean_code.split("```python", 1)[1]
+        elif clean_code.startswith("```"):
+            clean_code = clean_code.split("```", 1)[1]
+            
+        if clean_code.endswith("```"):
+            clean_code = clean_code.rsplit("```", 1)[0]
+            
+        return clean_code.strip()

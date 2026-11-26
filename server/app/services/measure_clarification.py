@@ -1,0 +1,94 @@
+"""Persist a choice between typed calculations without executing either draft."""
+from pydantic import ValidationError
+
+from app.analysis.operations import ContractError, PlannerEnvelope, validate_plan, validation_issue
+
+
+def pending_choice(history):
+    return ((history or {}).get('unresolved_request') or {}).get('measure_choice')
+
+
+def validate_clarification(value, history):
+    path = '$.clarification_options'
+    options = value.get('clarification_options')
+    reply = value.get('clarification_reply')
+    action = value.get('context_action')
+    allowed = {'intent', 'context_action', 'clarification', 'clarification_options',
+               'clarification_reply', 'reasoning'}
+    if (value.get('intent') != 'SIMPLE' or set(value) - allowed
+            or action not in ({'clarify'} if reply is not None else {'clarify', 'standalone'})):
+        raise ContractError(path, 'a measure choice requires a SIMPLE clarification envelope without an executable plan')
+    if (options is None) == (reply is None):
+        raise ContractError(path, 'give either new options or a reply to the pending choice')
+    if reply is not None:
+        if history is not None and not pending_choice(history):
+            raise ContractError('$.clarification_reply', 'no pending measure choice exists in this project')
+    else:
+        if not isinstance(options, dict) or not 2 <= len(options) <= 6:
+            raise ContractError(path, 'give two to six distinct catalog measure choices')
+        from app.llm.table_selector import TableSelector
+        from app.analysis.joined_aggregation import column_references
+        from app.services.metadata_service import MetadataService
+        from app.services.planned_analysis import validate_columns
+
+        catalog = MetadataService.get_catalog_index()['tables']
+        resolved = {}
+        for field, draft in options.items():
+            option_path = path + '.' + str(field)
+            try:
+                plan = validate_plan({'intent': 'SIMPLE', 'analysis_plan': draft})['analysis_plan']
+                output, = plan['outputs']
+                if output['kind'] != 'aggregation':
+                    raise ValueError('a measure choice must specify one aggregation output')
+                source = output.get('source') or plan['source']
+                tables = source['tables']
+                TableSelector.validate_selection(
+                    {'tables_needed': tables, 'join_keys': source.get('join_keys', [])}, catalog)
+                if len(tables) == 1:
+                    validate_columns(output['kind'], output['parameters'], source, catalog)
+                matches = [(column, aliases) for table in tables for column in catalog[table]['columns']
+                           if field in (aliases := column_references(table, table.split('::', 1)[-1], column))]
+                if len(matches) != 1:
+                    raise ValueError('use a real unambiguous catalog column as the choice')
+                column, references = matches[0]
+                if column in resolved:
+                    raise ValueError('multiple choices name the same catalog column')
+                if len(tables) == 1:
+                    references = (column,)
+                if not any(m['column'] in references for m in output['parameters']['measures']):
+                    raise ValueError('use a real unambiguous catalog column aggregated by this option')
+            except (KeyError, ValueError) as error:
+                raise ContractError(option_path, str(error)) from None
+            resolved[column] = plan
+        value = {**value, 'clarification_options': resolved}
+    try:
+        return PlannerEnvelope.model_validate(value).model_dump(exclude_unset=True)
+    except ValidationError as error:
+        raise validation_issue(error, value, '$') from None
+
+
+def resolve_clarification(envelope, history, question):
+    """Return a locked plan or a text response and the state to persist."""
+    previous = pending_choice(history)
+    reply = envelope.get('clarification_reply')
+    if reply is not None or (previous and envelope.get('context_action') != 'standalone'):
+        reply = reply or {}
+        option = reply.get('choice')
+        if option in previous['options']:
+            return previous['options'][option], None, None
+        unavailable = reply.get('invalid_field') or option
+        prefix = f'`{unavailable}` is not an available measure for this report. ' if unavailable else ''
+        state = previous
+    elif envelope.get('clarification_options'):
+        state = {'question': question, 'options': envelope['clarification_options'], 'prompts': 0}
+        prefix = ''
+    else:
+        return None, envelope.get('clarification') or 'Please clarify the calculation and source.', None
+
+    fields = ', '.join(f'`{field}`' for field in state['options'])
+    if state['prompts'] >= 2:
+        return None, prefix + f'To run this report, specify one of these measures: {fields}.', state
+    prompt = envelope.get('clarification') if not state['prompts'] else None
+    if not prompt or not all(field in prompt for field in state['options']):
+        prompt = f'Which measure should this report use? Available measures: {fields}.'
+    return None, prefix + prompt, {**state, 'prompts': state['prompts'] + 1}
