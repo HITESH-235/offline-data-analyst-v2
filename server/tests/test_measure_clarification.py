@@ -71,12 +71,15 @@ class MeasureClarificationTest(Offline):
             }}],
         }
 
-    def open_choice(self, qualified=False, action='clarify'):
+    def open_choice(self, qualified=False, action='clarify', omit_units=False):
         draft = {'intent': 'SIMPLE', 'context_action': action, 'clarification_options': {
             'quoted': self.choice_plan('quoted', 'signed', {'tables': [self.contracts]}),
             'accepted': self.choice_plan('accepted', 'lodged', {'tables': [self.contracts, self.deposits],
                                                                 'join_keys': [self.join]}),
         }}
+        if omit_units:
+            for choice in draft['clarification_options'].values():
+                del choice['outputs'][0]['parameters']['measures'][0]['unit']
         if qualified:
             reference = self.deposits + '.accepted'
             option = draft['clarification_options'].pop('accepted')
@@ -120,14 +123,16 @@ class MeasureClarificationTest(Offline):
             return process_chat_message(request, db, emit)[0]
 
     def test_click_restores_public_choices_and_runs_original_report_without_models(self):
-        first = self.open_choice(qualified=True)
+        first = self.open_choice(qualified=True, omit_units=True)
         with Session(self.engine) as db:
             pending = get_pending_clarification('test', db)
         self.assertEqual(pending['clarification'], first['clarification'])
         self.assertEqual(pending['clarification']['options'], [
             {'id': 'quoted', 'label': 'quoted'}, {'id': 'accepted', 'label': 'accepted'}])
         locked_output = self.state()['options']['accepted']['outputs'][0]
-        locked_output['parameters']['measures'][0]['column'] = 'accepted'
+        measure = locked_output['parameters']['measures'][0]
+        self.assertNotIn('unit', measure)
+        measure.update(column='accepted', unit='CAD')
         with patch('app.api.v1.chat.QueryPlanner.plan_query') as planner, patch('app.api.v1.chat.Agent.run') as agent:
             result = self.select(pending['id'])
         planner.assert_not_called()

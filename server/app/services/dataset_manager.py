@@ -219,7 +219,7 @@ class DatasetManager:
 
             if for_aggregation:
                 from app.analysis.joined_aggregation import joined_projection, restore_equivalent_keys
-                projection, bindings, owners, row_keys, equivalence = joined_projection(
+                projection, bindings, owners, row_keys, equivalence, exact_origins = joined_projection(
                     conn, tables, columns, schema, edges, quote)
             else:
                 projection = []
@@ -237,7 +237,9 @@ class DatasetManager:
             frame = pd.read_sql_query(sql, conn, params=params)
             if for_aggregation:
                 frame = restore_equivalent_keys(frame, bindings, owners, equivalence)
-                frame.attrs['joined_aggregation'] = {'bindings': bindings, 'owners': owners, 'row_keys': row_keys}
+                frame.attrs['joined_aggregation'] = {
+                    'bindings': bindings, 'owners': owners, 'row_keys': row_keys, 'origins': exact_origins,
+                }
             return frame
 
     @staticmethod

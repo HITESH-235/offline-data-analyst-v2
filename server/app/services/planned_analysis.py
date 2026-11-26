@@ -32,7 +32,8 @@ def validate_columns(kind,p,source,catalog):
     if needed-available:raise ContractError('$.analysis_plan.parameters','unknown source columns: '+', '.join(sorted(needed-available)))
 
 def run(plan,db,emit):
-    from app.analysis.joined_aggregation import JoinedGrainError
+    from app.analysis.aggregate_specification import bind_documented_units
+    from app.analysis.joined_aggregation import JoinedGrainError, bind_columns
     from app.services.analysis_package import OutputAccumulator
     outputs=OutputAccumulator();steps=[]
     catalog=MetadataService.get_catalog_index().get('tables',{})
@@ -84,11 +85,18 @@ def run(plan,db,emit):
                     if len(source['tables'])==1:
                         dataset=DatasetManager.get_dataset(db,source['tables'][0]);cache[key]=DatasetManager.load_dataset_dataframe(dataset)
                     else:cache[key]=DatasetManager.load_joined_dataframe(source['tables'],source['join_keys'],for_aggregation=joined_aggregate)
-                if joined_aggregate:
-                    from app.analysis.joined_aggregation import bind_columns
-                    params=bind_columns(params,cache[key])
+                if out['kind']=='aggregation':
+                    if joined_aggregate:
+                        params=bind_columns(params,cache[key])
+                        out['parameters']=params
+                        origins=cache[key].attrs['joined_aggregation']['origins']
+                    else:
+                        table, = source['tables']
+                        origins={m['column']: (table, m['column']) for m in params['measures']}
+                    params=bind_documented_units(params,origins,catalog)
+                    # The documented default is calculation evidence, not a new
+                    # authored constraint that a follow-up must redeclare.
                     step['parameters']=params
-                    out['parameters']=params
                     contract['outputs'][i]['parameters']=params
             with phase('calculation',out['id']) as calculation_timing:
                 result=execute(out['kind'],params,cache[key])

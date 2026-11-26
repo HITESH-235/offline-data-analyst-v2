@@ -64,3 +64,29 @@ def kernel(parameters):
         return {**node,**({'args':[expression(arg) for arg in node['args']]} if 'args' in node else {})}
     for derived in p.get('derived_measures',[]):derived['expression']=expression(derived['expression'])
     return p
+
+
+def bind_documented_units(parameters, origins, catalog):
+    """Bind units on execution parameters using proven input-column origins."""
+    resolved = copy.deepcopy(parameters)
+    for measure in resolved['measures']:
+        if measure['operation'] not in {'sum', 'mean', 'min', 'max'} or 'divide_by' in measure:
+            continue
+        origin = origins.get(measure['column'])
+        if origin is None:
+            continue
+        table, column = origin
+        semantics = catalog.get(table, {}).get('documented_semantics') or {}
+        units = semantics.get('units') if isinstance(semantics, dict) else None
+        documented = units.get(column) if isinstance(units, dict) else None
+        if not isinstance(documented, str) or not documented.strip():
+            continue
+        documented = documented.strip()
+        requested = measure.get('unit', '').strip()
+        if requested and requested != documented:
+            raise ValueError(
+                f'Requested unit {requested!r} conflicts with the documented unit {documented!r} '
+                f'for {table}.{column}. Specify a conversion to change the unit.'
+            )
+        measure['unit'] = documented
+    return resolved

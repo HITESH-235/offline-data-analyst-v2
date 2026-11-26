@@ -71,7 +71,8 @@ def joined_projection(conn, tables, columns, schema, edges, quote):
                           f'({lhs} COLLATE BINARY) IS ({rhs} COLLATE BINARY)) AS {quote(name)}')
         equivalence[left_col].append((origins[left, left_col], origins[right, right_col], name))
 
-    return projection, dict(bindings), dict(owners.values()), row_keys, equivalence
+    exact_origins = {label: origin for origin, label in origins.items()}
+    return projection, dict(bindings), dict(owners.values()), row_keys, equivalence, exact_origins
 
 
 def restore_equivalent_keys(frame, bindings, owners, equivalence):
