@@ -105,7 +105,7 @@ def _normalize(kind, parameters, table, catalog, path):
         if isinstance(parameters.get('group_by'), list):
             parameters['group_by'] = [bind(column) for column in parameters['group_by']]
     elif kind == 'calendar_aggregate':
-        fields(parameters, ('date_column',))
+        fields(parameters, ('date_column', 'category_column'))
         metric = parameters.get('metric')
         if isinstance(metric, dict):
             formula(metric.get('expression'))

@@ -219,7 +219,10 @@ def can_chart(result):
     if result.get('entity_audit'):
         measure=result['entity_audit']['parameters']['measurement']['name']
         return any(type(row.get(measure)) in (int,float) for row in data)
-    if result.get('calendar_chart'):return True
+    calendar=result.get('calendar_chart')
+    if calendar:
+        if 'category' not in calendar:return True
+        return any(type(row.get(calendar['series'][0])) in (int,float) for row in data)
     groups=result.get('comparison_audit',{}).get('parameters',{}).get('group_by',[])
     if groups:
         return len(groups)==1 and any(row.get(groups[0]) is not None and type(row.get(result.get('visualization_blueprint',{}).get('y'))) in (int,float) for row in data)

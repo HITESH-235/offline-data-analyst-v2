@@ -102,8 +102,19 @@ def table_summary(table):
     if kind=='comparison_summary':return comparison_summary(r,detail_link=False)
     if kind=='calendar_aggregate':
         state=r['analysis_context'];metric=state['metric'];totals=r['verification']['annual_totals']
-        lines=[f'- **{_md(year)}:** {value:,.2f}' for year,value in totals.items()]
+        lines=[f'- **{_md(year)}:** '+('undefined' if value is None else f'{value:,.2f}')
+               for year,value in totals.items()]
         unit=f" Values are in {_md(metric['unit'])}." if metric.get('unit') else ''
+        if state.get('category_column'):
+            audit=r['verification']
+            heading=f"**{_md(metric['name'])} by calendar {state['grain']} and {_md(state['category_column'])}**"
+            if not audit['matched_row_count']:
+                return heading+'\n\nNo source rows matched the selected years and filters.'
+            missing=audit['missing_category_count']
+            notes=[f"{audit['category_count']:,} categories across {audit['matched_row_count']:,} source rows."]
+            if missing:notes.append(f"{missing:,} rows with missing categories are included as a separate group.")
+            if audit['missing_measure_count']:notes.append(f"{audit['missing_measure_count']:,} rows have no usable amount.")
+            return heading+'\n\nAnnual totals across all categories:\n\n'+'\n'.join(lines)+'\n\n'+' '.join(notes+[audit['empty_period_policy']])+unit
         return (f"**{_md(metric['name'])} across {len(r['data'])} calendar {state['grain']}{'s' if len(r['data'])!=1 else ''}**\n\n"
                 +'Annual totals:\n\n'+'\n'.join(lines)+'\n\nEmpty periods have zero sum/count.'+unit)
     if kind=='monthly_revenue':

@@ -26,6 +26,7 @@ def validate_columns(kind,p,source,catalog):
     if kind=='aggregation':needed.update(m['column'] for m in p['measures'])
     elif kind=='calendar_aggregate':
         needed.add(p['date_column'])
+        if p.get('category_column'):needed.add(p['category_column'])
         if p['metric'].get('expression'):needed.update(expression_columns(p['metric']['expression']))
     elif kind=='comparison_summary':needed.update([p['column'],p['value_column']])
     elif kind in {'statistics','correlation'}:needed.update(p.get('columns') or [])

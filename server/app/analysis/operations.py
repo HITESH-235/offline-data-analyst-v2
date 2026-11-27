@@ -152,6 +152,7 @@ class Metric(Typed):
 class Calendar(Typed):
     source:Source|None=None
     date_column:str
+    category_column:str|None=Field(default=None,min_length=1)
     years:list[int]=Field(min_length=1,max_length=10)
     grain:Literal['month','quarter','year']
     metric:Metric
@@ -162,6 +163,15 @@ class Calendar(Typed):
     def comparison(self):
         if any(not 1678<=y<=2260 for y in self.years):raise ValueError('years must be valid calendar years')
         self.years=sorted(set(self.years))
+        if self.category_column is not None:
+            from app.analysis.calendar import PERIOD_LABELS
+            if self.compare:raise ValueError('Category series require chronological years, without compare=true year overlays.')
+            if self.category_column in {self.date_column, self.metric.name, PERIOD_LABELS[self.grain]}:
+                raise ValueError('The category column must differ from the date, period label, and metric name.')
+            if self.metric.name == PERIOD_LABELS[self.grain]:
+                raise ValueError('The metric name must differ from the period label.')
+            if self.source and (len(self.source.tables)!=1 or self.source.join_keys):
+                raise ValueError('Grouped calendar aggregation requires one source table without joins.')
         if self.compare and len(self.years)<2:raise ValueError('comparison requires at least two resolved years; clarify instead of using one year')
         return self
 class ColumnComparison(Typed):
@@ -420,6 +430,8 @@ def covers_constraints(kind, parameters, spec):
 
 def result_digest(result):
     payload={k:result.get(k) for k in ('columns','data','row_count','units','analysis_context','measure_provenance','result_scope','source_observation_count','comparison_audit','correlation','statistics','group_populations','visualization_blueprint','entity_audit','entity_rollup_audit') if k in result}
+    if 'category' in (result.get('calendar_chart') or {}):
+        payload.update(calendar_chart=result['calendar_chart'],verification=result.get('verification'))
     return hashlib.sha256(json.dumps(payload,sort_keys=True,allow_nan=False).encode()).hexdigest()
 
 def stamp(kind,p,result):
@@ -537,7 +549,10 @@ def canonical_planner_requirements(value):
             actual=sorted(population,key=lambda v:json.dumps(v,sort_keys=True))
             if expected!=actual:raise ContractError(path+'.filters','conflicts with the typed population')
         groups=p.get('group_by',[])
-        if kind=='calendar_aggregate':groups=[{'month':'Month','quarter':'Quarter','year':'Year'}[p['grain']]]
+        if kind=='calendar_aggregate':
+            from app.analysis.calendar import PERIOD_LABELS
+            groups=[PERIOD_LABELS[p['grain']]]
+            if p.get('category_column'):groups.append(p['category_column'])
         if raw.get('group_by') is not None and raw['group_by']!=groups:raise ContractError(path+'.group_by','conflicts with typed grouping')
         if raw.get('scope'):
             scope=Scope.model_validate(raw['scope'])
@@ -612,6 +627,8 @@ def validate_plan(value,history=None):
             out['parameters']=validate(out['kind'],out['parameters'],f'$.analysis_plan.outputs[{i}].parameters')
             if out['kind']=='calendar_aggregate':
                 params=out['parameters'];nested=params.pop('source',None);owner=out.get('source') or ap['source']
+                if params.get('category_column') and (len(owner['tables'])!=1 or owner.get('join_keys')):
+                    raise ContractError(f'$.analysis_plan.outputs[{i}].source','grouped calendar aggregation requires one source table without joins')
                 if nested:
                     from app.services.planned_analysis import join_identity
                     if set(nested['tables'])!=set(owner['tables']) or join_identity(nested.get('join_keys',[]))!=join_identity(owner.get('join_keys',[])):
@@ -688,7 +705,7 @@ Omit unused fields. outputs contains only objects. Close it before chart_scope o
 For ungrouped count plus mean/min/max of one numeric column use statistics with every requested metric, not multiple aggregation measures. For a requested statistics table set return_table=true.
 Kinds and Params:
 aggregation: {measures:[{id,column,operation:mean|sum|count|count_distinct|min|max,label,divide_by?:number,unit?}],group_by?:[column],filters?:[P],derived_measures?:[{name,expression:F,unit?}],fill_missing?:{group_column:replacement},sort_by?:measure_id_or_group_column,ascending?:bool,limit?:integer}. count skips nulls and includes zero and duplicates; count_distinct counts distinct nonnull values. Each measure requires its own id, column, operation and label. divide_by requires an authorized conversion; unknown currency stays unknown.
-calendar_aggregate: {date_column,years:[integer],grain:month|quarter|year,metric:{name,aggregation:sum|count,expression?:F,unit?},compare?:bool,filters?:[P]}. sum requires expression; compare needs >=2 years. Keep all requested years/periods and chronology. Use this for new calendar calculations.
+calendar_aggregate: {date_column,years:[integer],grain:month|quarter|year,metric:{name,aggregation:sum|count,expression?:F,unit?},category_column?:column,compare?:bool,filters?:[P]}. Sum needs expression; count counts rows. Category series require one table and chronological years. compare=true overlays >=2 years without categories.
 comparison_summary: {column,value_column,operator:>|<|>=|<=|==|!=,value_type?:date|number,date_part?:date,eligibility_filters?:[P],group_by?:[column],matched_label?,count_label?,comparison_label?,sort_by?:percentage|matched_count|comparable_count,ascending?:bool}. Combined numerator, comparable denominator, percentage and missing counts; all groups including zero matches, undefined percentage if denominator zero, nulls last. Missing right operand counts only left-present rows.
 entity_comparison: {population_table,observations_table,entity_key,observation_key,filters?:[P],measurement:{name,expression:F,aggregation:mean,unit?},comparison:{column,value_column,operator:>|<,value_type:date|number,date_part?:date},matched_label?,unmatched_label?,entity_label?,group_aggregation:mean,weighting:equal_entity}. Declared observation foreign key to unique population entities required; average observations per entity BEFORE joining, then classify and average entity means equally. Unmatched includes equality on comparable entities. Audit missing records/scores/dates separately.
 statistics: {columns:[column],statistics:[count|mean|median|min|max|std|q25|q75|iqr|outliers_count|outliers_percentage|outlier_values],return_table?:bool,unit?}. Select only requested statistics. count skips nulls and includes zero and duplicates.
@@ -842,7 +859,7 @@ def repair_invariants(value):
                 if key in {'chart_scope','output','scope','result_scope'} and val is not None:
                     normalized=ChartScope.model_validate(val).model_dump() if key=='chart_scope' else without_optional_nulls(val)
                     atoms[path+'.'+key]=json.dumps(normalized,sort_keys=True)
-                elif key in {'years','grain','date_column','compare','divide_by','unit','source_tables','tables','limit','join_keys','group_by','sort_by','ascending','population_table','observations_table','entity_key','observation_key','weighting','group_aggregation','aggregation','id','column','operation','label','choice','invalid_field'}:
+                elif key in {'years','grain','date_column','category_column','compare','divide_by','unit','source_tables','tables','limit','join_keys','group_by','sort_by','ascending','population_table','observations_table','entity_key','observation_key','weighting','group_aggregation','aggregation','id','column','operation','label','choice','invalid_field'}:
                     if val is not None:atoms[path+'.'+key]=json.dumps(val,sort_keys=True)
                 elif key=='aggregations' and isinstance(val,dict):
                     for col,op in val.items():
