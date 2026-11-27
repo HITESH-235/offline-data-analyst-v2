@@ -25,40 +25,32 @@ def comparison_summary(result, *, detail_link=True):
         n=sum(row[denominator] for row in result['data']);count=sum(row[numerator] for row in result['data'])
         percentage=next(c for c,u in result['units'].items() if u=='%')
         ranked=sorted((row for row in result['data'] if row[percentage] is not None),key=lambda r:r[percentage],reverse=not p.get('ascending',False))
-        missing=sum(row['Missing Actual Date'] for row in result['data'])
-        missing_comparison=sum(row['Missing '+p.get('comparison_label','Comparison')+' Date'] for row in result['data'])
     else:
         n=audit['comparable_count'];count=audit['matched_count'];ranked=[]
-        missing=audit['missing_actual_count'];missing_comparison=audit['missing_comparison_count']
-    noun='orders' if p.get('count_label')=='Orders' else 'observations'
+    missing=audit['missing_actual_count'];missing_comparison=audit['missing_comparison_count']
+    noun=p.get('count_label','Count')
+    noun='rows' if noun=='Count' else noun
     value='date' if p.get('value_type')=='date' else 'value'
-    comparison=p.get('comparison_label','comparison').lower()
-    actual_name='delivery date' if value=='date' and 'deliver' in p['column'].lower() else 'actual '+value
-    comparison_name=comparison+(' delivery date' if value=='date' and 'deliver' in p['value_column'].lower() else ' '+value)
-    singular=noun[:-1]
+    actual_name=p['column']
+    comparison_name=p['value_column']
     if n:
-        answer=('was late' if count==1 else 'were late') if label.casefold()=='late' else 'matched the comparison condition'
         parts=[f'**Overall {_md(label.lower())} rate: {100*count/n:.6f}%**',
-               f'**{count:,} of {n:,}** comparable {singular if n==1 else noun} {answer}.']
+               f'**{count:,} of {n:,}** comparable {_md(noun)} matched ({_md(actual_name)} {_md(p["operator"])} {_md(comparison_name)}).']
     else:
         parts=[f'**The {_md(label.lower())} rate is undefined.**',
-               f'No {noun} had both {value}s available for comparison.']
+               f'No rows had both {value}s available for comparison.']
     if ranked:
         heading=f"{'Lowest' if p.get('ascending',False) else 'Highest'} {_md(label.lower())} rates"
         lines=[f"- **{_md(', '.join(str(row[g]) if row[g] is not None else '(missing group)' for g in groups))}:** {row[percentage]:.6f}%" for row in ranked[:3]]
         parts.append('**'+heading+'**\n\n'+'\n'.join(lines))
     notes=[]
     if audit.get('filtered_count',0):
-        if missing:
-            notes.append(f'**{missing:,} {singular if missing==1 else noun}** {"is" if missing==1 else "are"} missing a recorded {_md(actual_name)} and {"is" if missing==1 else "are"} excluded from the rate.')
-        else:notes.append(f'No {_md(actual_name)}s are missing in the selected population.')
-        if missing_comparison:
-            notes.append(f'**{missing_comparison:,} {singular if missing_comparison==1 else noun}** with a recorded {_md(actual_name)} {"is" if missing_comparison==1 else "are"} missing the {_md(comparison_name)} and {"is" if missing_comparison==1 else "are"} also excluded.')
-        else:notes.append(f'No {_md(comparison_name)}s are missing among {noun} with a recorded {_md(actual_name)}.')
+        notes.append(f'**{missing:,}** missing {_md(actual_name)} and excluded from the rate.')
+        notes.append(f'**{missing_comparison:,}** missing {_md(comparison_name)} among rows with {_md(actual_name)} and also excluded.')
     if p.get('date_part')=='date':notes.append('Rates use calendar dates; time of day is ignored.')
     if groups:
         undefined=sum(row[percentage] is None for row in result['data'])
-        if undefined:notes.append(f'**{undefined:,} {"group" if undefined==1 else "groups"}** {"has" if undefined==1 else "have"} no comparable {noun}. {"Its rate remains undefined and sorts" if undefined==1 else "Their rates remain undefined and sort"} last.')
+        if undefined:notes.append(f'**{undefined:,} {"group" if undefined==1 else "groups"}** {"has" if undefined==1 else "have"} no comparable {_md(noun)}. {"Its rate remains undefined and sorts" if undefined==1 else "Their rates remain undefined and sort"} last.')
     if notes:parts.append('**Data notes**\n\n'+'\n'.join('- '+note for note in notes))
     if groups and detail_link:parts.append(f'The full breakdown for **{len(result["data"]):,} groups** is in **Open result**.')
     return '\n\n'.join(parts)
@@ -93,15 +85,15 @@ def table_summary(table):
         audit=r['entity_audit'];p=audit['parameters'];name=p['measurement']['name']
         unit=' '+_md(p['measurement']['unit']) if p['measurement'].get('unit') else ''
         noun=_md(p.get('entity_label','Entities').lower());value='date' if p['comparison']['value_type']=='date' else 'value'
-        target='estimated '+value if 'estimat' in p['comparison']['value_column'].lower() else 'comparison '+value
-        lines=[f"- **{_md(g['classification'])}:** {number(g['mean'])}{unit}, from **{g['contributing_count']:,}** contributing {noun} out of **{g['comparable_count']:,}** comparable {noun}." for g in audit['groups']]
-        exclusions=(f"**Exclusions:** {audit['missing_actual_count']:,} {noun} lack an actual {value}; "
-                    f"{audit['missing_comparison_count']:,} have an actual {value} but no {target}. "
+        left=_md(p['comparison']['column']);right=_md(p['comparison']['value_column'])
+        lines=[f"- **{_md(g['classification'])}:** {number(g['mean'])}{unit}, from **{g['contributing_count']:,}** contributing {noun} out of **{g['comparable_count']:,}** comparable {_md(noun)}." for g in audit['groups']]
+        exclusions=(f"**Exclusions:** {audit['missing_actual_count']:,} {noun} lack {left}; "
+                    f"{audit['missing_comparison_count']:,} have {left} but lack {right}. "
                     f"Among comparable {noun}, {audit['missing_record_count']:,} have no measurement records and "
                     f"{audit['unusable_measurement_count']:,} have records with no usable measurement.")
         return ('**'+_md(name)+' by comparison group**\n\n'+'\n'.join(lines)+'\n\n'
                 f"The selected population contains **{audit['population_count']:,} {noun}**. Measurements are averaged within each entity first; each contributing entity then has equal weight. "
-                +exclusions+'\n\nThis is an association, not evidence that the comparison condition caused the score difference.')
+                +exclusions+'\n\nThis is an association, not evidence that the comparison condition caused the difference.')
     if kind=='statistics':return statistics_summary(r,table.get('parameters',{}))
     if kind=='comparison_summary':return comparison_summary(r,detail_link=False)
     if kind=='calendar_aggregate':
@@ -149,9 +141,10 @@ def table_summary(table):
     if groups and numeric:
         metric=r.get('result_scope',{}).get('sort_by') or numeric[0]
         if metric in numeric:
-            ranked=sorted((row for row in rows if row[metric] is not None),key=lambda row:-row[metric])
+            ascending=r.get('result_scope',{}).get('sort_by')==metric and r['result_scope'].get('ascending')
+            ranked=sorted((row for row in rows if row[metric] is not None),key=lambda row:row[metric],reverse=not ascending)
             if ranked:
-                top=ranked[0];text+=f"\n\nHighest **{_md(metric)}**: **{_md(', '.join(str(top[g]) for g in groups))}**, at **{number(top[metric])}{' '+_md(r['units'][metric]) if r.get('units',{}).get(metric) else ''}**."
+                top=ranked[0];text+=f"\n\n{'Lowest' if ascending else 'Highest'} **{_md(metric)}**: **{_md(', '.join(str(top[g]) for g in groups))}**, at **{number(top[metric])}{' '+_md(r['units'][metric]) if r.get('units',{}).get(metric) else ''}**."
     if r.get('result_scope',{}).get('limit'):text+='\n\nThis is the requested limited result.'
     return text
 
@@ -172,9 +165,10 @@ def render(tables, question, charts=(), *, table_in_chat=False, has_detail=None)
 
 
 def markdown(result):
-    def cell(value):return number(value).replace('|','\\|').replace('\n',' ')
+    def cell(value):return _md(number(value))
     columns=result['columns']
-    return '\n'.join(['| '+' | '.join(columns)+' |','|'+'---|'*len(columns),
+    labels=[_md(c)+(f" ({_md(unit)})" if (unit:=result.get('units',{}).get(c)) and unit not in c else '') for c in columns]
+    return '\n'.join(['| '+' | '.join(labels)+' |','|'+'---|'*len(columns),
                       *['| '+' | '.join(cell(row[c]) for c in columns)+' |' for row in result['data']]])
 
 

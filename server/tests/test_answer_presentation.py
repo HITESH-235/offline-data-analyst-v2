@@ -25,9 +25,9 @@ class AnswerPresentationTest(unittest.TestCase):
         r=self.publish('comparison_summary',p,pd.DataFrame({'region':['A','B','C'],'actual':[1.,0.,float('nan')],'target':[0.,0.,0.]}))
         text=r['content']
         self.assertTrue(text.startswith('**Overall late rate: 50.000000%**'))
-        self.assertIn('**1 of 2** comparable orders was late.',text)
+        self.assertIn('**1 of 2** comparable Orders matched',text)
         self.assertIn('**Highest late rates**\n\n- **A:** 100.000000%',text)
-        self.assertIn('**Data notes**\n\n- **1 order** is missing',text)
+        self.assertIn('**Data notes**\n\n- **1** missing actual',text)
         self.assertEqual(text.count('**Open result**'),1)
         self.assertNotIn('|',text)
     def test_incomplete_answer_separates_missing_requirements_from_verified_facts(self):

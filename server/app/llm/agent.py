@@ -80,6 +80,8 @@ class Agent:
             from app.services.planned_analysis import UnsupportedOperation
             if not specs or any(not spec.get('parameters') for spec in specs):
                 raise UnsupportedOperation('Custom analysis requires complete typed output parameters. The requested expression, population and grain cannot be verified without them. No code was run.')
+            if any(len(spec.get('source_tables', [])) > 1 for spec in specs):
+                raise UnsupportedOperation('Custom joined calculations cannot establish contributing row grain. Use a supported typed join; no code ran.')
             from app.analysis.operations import chart_preference
             if chart_preference((completion_contract or {}).get('chart_scope'))=='required' and not all(spec['kind']=='correlation' for spec in specs):
                 raise UnsupportedOperation('The custom-chart contract does not declare verifiable plotted fields and chart type for this calculation. No substitute chart or code was run. Use a supported typed result chart or clarify the request.')
@@ -99,6 +101,8 @@ class Agent:
         from app.services.analysis_package import OutputAccumulator
         outputs=OutputAccumulator()
         separate_sources=bool(completion_contract and len(completion_contract['outputs'])>1 and all(s.get('source_tables') for s in completion_contract['outputs']))
+        if intent == 'COMPLEX' and not separate_sources and len(selected_tables) > 1:
+            raise UnsupportedOperation('Custom joined calculations cannot establish contributing row grain. Use a supported typed join; no code ran.')
         logger.info('Resolved analysis source: %s',source)
         steps = []
         failed_calls = {}

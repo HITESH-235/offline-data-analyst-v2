@@ -72,7 +72,13 @@ def run(plan,db,emit):
         emit('running_tool')
         step={'tool':out['kind'],'parameters':params,'status':'failed','output_id':out['id'],**source}
         try:
-            key=(repr(source),joined_aggregate)
+            grain_columns = ()
+            if out['kind'] == 'comparison_summary':
+                grain_columns = (params['column'], params['value_column'])
+            elif out['kind'] == 'calendar_aggregate' and params['metric'].get('expression'):
+                from app.analysis.entity_comparison import expression_columns
+                grain_columns = tuple(sorted(expression_columns(params['metric']['expression'])))
+            key=(repr(source),joined_aggregate,grain_columns)
             with phase('data_loading',out['id']) as load_timing:
                 if out['kind'] in STAGED_OPERATIONS:
                     key=(out['kind'],key)
@@ -85,7 +91,7 @@ def run(plan,db,emit):
                 elif key not in cache:
                     if len(source['tables'])==1:
                         dataset=DatasetManager.get_dataset(db,source['tables'][0]);cache[key]=DatasetManager.load_dataset_dataframe(dataset)
-                    else:cache[key]=DatasetManager.load_joined_dataframe(source['tables'],source['join_keys'],for_aggregation=joined_aggregate)
+                    else:cache[key]=DatasetManager.load_joined_dataframe(source['tables'],source['join_keys'],for_aggregation=joined_aggregate,grain_columns=grain_columns)
                 if out['kind']=='aggregation':
                     if joined_aggregate:
                         params=bind_columns(params,cache[key])
@@ -105,6 +111,8 @@ def run(plan,db,emit):
                 outputs.record(out['kind'],params,result,source,len(steps),out['id'],contract)
             step['timings_ms']={r['phase']:r['duration_ms'] for r in (source_timing,load_timing,calculation_timing,verification_timing)}
         except (ValueError,TypeError,KeyError) as error:
+            if isinstance(error, UnsupportedOperation):
+                raise
             if isinstance(error, JoinedGrainError) and error.combines_grains and len(plan['outputs']) == 1:
                 raise UnsupportedOperation(
                     'The current join cannot total these sources separately at their own row grains '

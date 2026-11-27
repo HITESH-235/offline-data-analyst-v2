@@ -46,44 +46,46 @@ def calculate(df,p):
         'percentage':100*count/n if n else None}
  if p.get('group_by'):
   return grouped(selected,p,a,b,matched,facts)
- row={'Eligible Count':facts['eligible_count'],'Missing Actual Date':facts['missing_actual_count'],
-      'Missing Comparison Date':facts['missing_comparison_count'],'Compared Count':n,label+' Count':count,label+' Percentage':facts['percentage']}
- return {'analysis_kind':'comparison_summary','columns':list(row),'data':[row],'row_count':1,'measure_provenance':{
-         'Eligible Count':{'operation':'eligible_count','source_column':left},
-         'Missing Actual Date':{'operation':'missing_actual_count','source_column':left},
-         'Missing Comparison Date':{'operation':'missing_comparison_count','source_column':right},
-         'Compared Count':{'operation':'comparable_count','source_column':left},
-         label+' Count':{'operation':'matched_count','source_column':left},
-         label+' Percentage':{'operation':'percentage','source_column':left}},'comparison_audit':{**facts,'parameters':p},'units':{label+' Percentage':'%'}}
+ names=output_names(p)
+ row={name:facts[op] for op,name in names.items()}
+ return {'analysis_kind':'comparison_summary','columns':list(row),'data':[row],'row_count':1,
+         'measure_provenance':provenance(p,names),'comparison_audit':{**facts,'parameters':p},
+         'units':{names['percentage']:'%'}}
+
+
+def output_names(p):
+ grouped=bool(p.get('group_by'));unit=p.get('count_label','Count')
+ label=p.get('matched_label','Matched')
+ suffix='Date' if p.get('value_type')=='date' else 'Value'
+ missing={'missing_actual_count':'Missing Actual '+suffix,
+          'missing_comparison_count':'Missing '+p.get('comparison_label','Comparison')+' '+suffix}
+ measures={'comparable_count':('Comparable ' if grouped else 'Compared ')+unit,
+           'matched_count':label+' '+unit,'percentage':label+' Percentage'}
+ return {**measures,**missing} if grouped else {'eligible_count':'Eligible '+unit,**missing,**measures}
+
+
+def provenance(p,names):
+ return {name:{'operation':op,'source_column':p['value_column'] if op=='missing_comparison_count' else p['column']}
+         for op,name in names.items()}
 
 
 def sort_column(parameters,key):
- grouped=bool(parameters.get('group_by'));unit=parameters.get('count_label','Count') if grouped else 'Count'
- label=parameters.get('matched_label','Matched')
- return {'percentage':label+' Percentage','matched_count':label+' '+unit,
-         'comparable_count':'Comparable '+unit if grouped else 'Compared Count'}.get(key,key)
+ return output_names(parameters).get(key,key)
 
 
 def measure_requirements(parameters):
  """Exact native output identities for a complete comparison operation."""
- p=parameters
- counts=[('comparable_count',sort_column(p,'comparable_count')),
-         ('matched_count',sort_column(p,'matched_count')),('percentage',sort_column(p,'percentage'))]
- missing=[('missing_actual_count','Missing Actual Date'),
-          ('missing_comparison_count','Missing '+(p.get('comparison_label','Comparison') if p.get('group_by') else 'Comparison')+' Date')]
- if not p.get('group_by'):counts=[('eligible_count','Eligible Count'),*missing,*counts]
- else:counts+=missing
- return [{'operation':op,'output':name,**({'unit':'%'} if op=='percentage' else {})} for op,name in counts]
+ return [{'operation':op,'output':name,**({'unit':'%'} if op=='percentage' else {})}
+         for op,name in output_names(parameters).items()]
 
 
 def grouped(selected,p,a,b,matched,facts):
  groups=p['group_by']
  if len(set(groups))!=len(groups) or any(c not in selected for c in groups):
   raise ValueError('group_by must contain distinct existing columns.')
- label=p.get('matched_label','Matched');unit=p.get('count_label','Count')
- comparable_name='Comparable '+unit;matched_name=label+' '+unit;percentage_name=label+' Percentage'
- missing_name='Missing '+p.get('comparison_label','Comparison')+' Date'
- columns=[*groups,comparable_name,matched_name,percentage_name,'Missing Actual Date',missing_name]
+ names=output_names(p)
+ comparable_name=names['comparable_count'];matched_name=names['matched_count'];percentage_name=names['percentage']
+ columns=[*groups,*names.values()]
  if len(set(columns))!=len(columns):raise ValueError('Grouping and measure labels must be distinct.')
  # Sum masks over the full eligible population, never the event-filtered subset.
  # This retains groups with zero events and groups with no comparable dates.
@@ -102,8 +104,7 @@ def grouped(selected,p,a,b,matched,facts):
   f={k:int(values[prefix+k]) for k in masks};n=f['comparable_count']
   f['percentage']=100*f['matched_count']/n if n else None
   audits.append({**keys,**f})
-  rows.append({**keys,comparable_name:n,matched_name:f['matched_count'],percentage_name:f['percentage'],
-               'Missing Actual Date':f['missing_actual_count'],missing_name:f['missing_comparison_count']})
+  rows.append({**keys,**{name:f[op] for op,name in names.items()}})
  sort_name=sort_column(p,p.get('sort_by'))
  if sort_name:
   rows.sort(key=lambda row:(row[sort_name] is None, (row[sort_name] if p.get('ascending',False) else -row[sort_name]) if row[sort_name] is not None else 0))
@@ -113,10 +114,7 @@ def grouped(selected,p,a,b,matched,facts):
          'comparison_audit':{**facts,'parameters':p,'groups':audits,
              'missing_comparison_population':'rows with an actual value within the eligibility-filtered population',
              'percentage_formula':{'numerator':matched_name,'denominator':comparable_name,'scale':100}},
-         'measure_provenance':{comparable_name:{'operation':'comparable_count','source_column':p['column']},matched_name:{'operation':'matched_count','source_column':p['column']},
-                               percentage_name:{'operation':'percentage','source_column':p['column']},
-                               'Missing Actual Date':{'operation':'missing_actual_count','source_column':p['column']},
-                               missing_name:{'operation':'missing_comparison_count','source_column':p['value_column']}},
+         'measure_provenance':provenance(p,names),
          'result_scope':{'full_group_count':len(rows),'returned_row_count':len(rows),'limit':None,
                          'sort_by':sort_name,'ascending':p.get('ascending',False),'nulls':'last'},
          'visualization_blueprint':{'chart_type':'bar','x':groups[0],'y':percentage_name}}
@@ -133,4 +131,4 @@ def explanation(result):
          + f" Filtered population: {f['filtered_count']:,}. Eligible with an actual value: {f['eligible_count']:,}. "
          f"Missing actual values: {f['missing_actual_count']:,}; missing comparison values among eligible observations: {f['missing_comparison_count']:,}. "
          f"Compared count (percentage denominator): {f['comparable_count']:,}. {p.get('matched_label','Matched')} count (numerator): {f['matched_count']:,}. Percentage: {percent}. "
-         'With the strict > operator, equality is not a match. Missing comparisons are reported separately; no failed condition was omitted. Open result contains these same counts and percentage.')
+         'Missing comparisons are reported separately.')

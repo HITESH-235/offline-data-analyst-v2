@@ -260,6 +260,13 @@ class EntityRollup(Typed):
         tables=[self.parent_table, *(child.table for child in self.children)]
         if len(set(tables))!=len(tables):
             raise ValueError('use separate child tables, with one sum per child')
+        referenced = {self.chart_measure}
+        if self.derived:
+            referenced.update((self.derived.left, self.derived.right))
+        self.parent_values = [value for value in self.parent_values if not (
+            value.column == self.entity_key and value.label == self.entity_key
+            and value.unit is None and value.label not in referenced
+        )]
         labels=[self.entity_key, *(value.label for value in [*self.parent_values,*self.children])]
         if any(not label.strip() for label in labels) or len(set(labels))!=len(labels):
             raise ValueError('entity key and output labels must be distinct and nonblank')
@@ -591,7 +598,7 @@ def canonical_planner_requirements(value):
                 if op not in allowed:raise ContractError(path+'.measures','unsupported comparison measure')
                 if source and source not in {p['column'],p['value_column']}:raise ContractError(path+'.measures.source_column','conflicts with comparison operands')
                 unit=m.get('unit')
-                permitted={'%','percent','percentage'} if op=='percentage' else {'count','orders','order','observations','cases',p.get('count_label','Count').lower()}
+                permitted={'%','percent','percentage'} if op=='percentage' else {'count',p.get('count_label','Count').casefold()}
                 if unit and unit.lower() not in permitted:raise ContractError(path+'.measures.unit','conflicts with the comparison measure dimension')
             elif kind=='calendar_aggregate':
                 metric=p['metric']

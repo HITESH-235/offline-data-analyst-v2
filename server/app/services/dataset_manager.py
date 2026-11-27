@@ -151,7 +151,7 @@ class DatasetManager:
 
     @staticmethod
     def load_joined_dataframe(table_ids: List[str], join_keys: List[dict] = None, nrows: Optional[int] = None,
-                              *, for_aggregation: bool = False) -> pd.DataFrame:
+                              *, for_aggregation: bool = False, grain_columns=()) -> pd.DataFrame:
         """
         Loads and auto-joins multiple database tables into a single analytical DataFrame.
         """
@@ -173,9 +173,6 @@ class DatasetManager:
             return '"' + identifier.replace('"', '""') + '"'
 
         with closing(sqlite3.connect(Path(first.filepath).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-            from app.services.olist_import import APPLICATION_ID, validate_join_grain
-            if conn.execute('PRAGMA application_id').fetchone()[0] == APPLICATION_ID:
-                validate_join_grain([dataset.table_name for dataset in datasets])
             tables = {dataset.id: dataset.table_name for dataset in datasets}
             schema = {
                 table_id: list(conn.execute(f"PRAGMA table_xinfo({quote(table)})"))
@@ -183,11 +180,11 @@ class DatasetManager:
             }
             columns = {table_id: [row[1] for row in info if row[6] == 0 or for_aggregation and row[6] != 1]
                        for table_id, info in schema.items()}
-            relationships = {
-                (table_id, row[3], f"{first.parent_db}::{row[2]}", row[4])
-                for table_id, table in tables.items()
-                for row in conn.execute(f"PRAGMA foreign_key_list({quote(table)})")
-            }
+            relationships = set()
+            for table_id, table in tables.items():
+                declared = conn.execute(f"PRAGMA foreign_key_list({quote(table)})").fetchall()
+                relationships.update((table_id, row[3], f"{first.parent_db}::{row[2]}", row[4])
+                                     for row in declared if sum(other[0] == row[0] for other in declared) == 1)
             edges = []
             for key in join_keys or []:
                 edge = (key["from_table"], key["from_column"], key["to_table"], key["to_column"])
@@ -195,7 +192,7 @@ class DatasetManager:
                 if left_col not in columns.get(left, []) or right_col not in columns.get(right, []):
                     raise ValueError("A join key references an unknown table or column.")
                 if edge not in relationships and (right, right_col, left, left_col) not in relationships:
-                    raise ValueError("A join key does not match a declared foreign key.")
+                    raise ValueError("A join key does not match a declared single-column foreign key.")
                 edges.append(edge)
 
             # Apply every relationship, including multiple predicates between two tables.
@@ -217,30 +214,23 @@ class DatasetManager:
                 joins.append(f"JOIN {quote(tables[next_table])} ON " + " AND ".join(predicates))
                 joined.add(next_table)
 
-            if for_aggregation:
-                from app.analysis.joined_aggregation import joined_projection, restore_equivalent_keys
-                projection, bindings, owners, row_keys, equivalence, exact_origins = joined_projection(
-                    conn, tables, columns, schema, edges, quote)
-            else:
-                projection = []
-                used_names = set()
-                for table_id, table in tables.items():
-                    for column in columns[table_id]:
-                        label = f"{table}.{column}" if column.lower() in used_names else column
-                        projection.append(f"{quote(table)}.{quote(column)} AS {quote(label)}")
-                        used_names.add(label.lower())
+            from app.analysis.joined_aggregation import joined_projection, restore_equivalent_keys, check_join_grain
+            projection, bindings, owners, row_keys, equivalence, exact_origins = joined_projection(
+                conn, tables, columns, schema, edges, quote)
             sql = f"SELECT {', '.join(projection)} FROM {quote(first.table_name)} " + " ".join(joins)
             params = None
             if nrows is not None:
                 sql += " LIMIT ?"
                 params = (nrows,)
             frame = pd.read_sql_query(sql, conn, params=params)
+            frame = restore_equivalent_keys(frame, bindings, owners, equivalence)
             if for_aggregation:
-                frame = restore_equivalent_keys(frame, bindings, owners, equivalence)
                 frame.attrs['joined_aggregation'] = {
                     'bindings': bindings, 'owners': owners, 'row_keys': row_keys, 'origins': exact_origins,
                 }
-            return frame
+                return frame
+            check_join_grain(frame, owners, row_keys, grain_columns)
+            return frame.drop(columns=[col for keys in row_keys.values() for col in keys])
 
     @staticmethod
     def get_preview(db_dataset: DBDataset) -> dict:

@@ -136,6 +136,33 @@ class JoinedAggregationTest(unittest.TestCase):
         self.assertEqual([(table['id'], table['result']['data']) for table in result['analysis_package']['tables']],
                          [('report', [{'Total': 130}]), ('lines', [{'Billed': expected_lines}])])
 
+    def test_joined_nonaggregate_requires_a_proven_contributing_grain(self):
+        from app.services.dataset_manager import DatasetManager
+        from app.services.planned_analysis import UnsupportedOperation
+
+        database='billing.sqlite'
+        keys=[key(database,'payments','paid_invoice','invoices','invoice_id')]
+        tables=[f'{database}::payments',f'{database}::invoices']
+        protected=DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('payment_amount',))
+        self.assertEqual(protected['payment_amount'].sum(),130)
+        with self.assertRaisesRegex(UnsupportedOperation,'one contribution per source row'):
+            DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('invoice_amount',))
+        with self.assertRaisesRegex(UnsupportedOperation,'one contributing source grain'):
+            DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('invoice_amount','payment_amount'))
+
+    def test_custom_joined_python_stops_before_selector_and_sandbox(self):
+        from app.llm.agent import Agent
+        from app.services.planned_analysis import UnsupportedOperation
+
+        sources=['billing.sqlite::payments','billing.sqlite::invoices']
+        contract={'outputs':[{'id':'matrix','kind':'correlation','source_tables':sources,
+                             'parameters':{'columns':['invoice_amount','payment_amount']}}]}
+        with patch('app.llm.table_selector.TableSelector.select_tables') as selector, patch('app.llm.agent._execute_tool') as tool:
+            with self.assertRaisesRegex(UnsupportedOperation,'cannot establish contributing row grain'):
+                Agent.run('Compare measurements.', 'COMPLEX',{},sources[0],completion_contract=contract)
+        selector.assert_not_called()
+        tool.assert_not_called()
+
     def test_ambiguous_bare_column_is_rejected(self):
         keys = [key('subscriptions.sqlite', 'memberships', 'territory', 'territories', 'code')]
         result, failed = self.send('subscriptions.sqlite', ['memberships', 'territories'], keys, 'member', 'label')

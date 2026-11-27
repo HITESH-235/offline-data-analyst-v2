@@ -169,3 +169,18 @@ def check_contributions(frame, measures):
                     f'Join repeats contributing rows for {column!r} from {table}. '
                     'Use a source or join that preserves one contribution per source row.',
                     combines_grains=combines_grains)
+
+
+def check_join_grain(frame, owners, row_keys, grain_columns):
+    """Require a single proven measure grain, or preserve every participating grain."""
+    from app.services.planned_analysis import UnsupportedOperation
+
+    population = row_keys
+    if grain_columns:
+        resolved = {owners.get(col, ()) for col in grain_columns}
+        if len(resolved) != 1 or len(next(iter(resolved))) != 1:
+            raise UnsupportedOperation('The joined operation cannot establish one contributing source grain for its operands.')
+        population = {table: row_keys[table] for table in next(iter(resolved))}
+    for table, keys in population.items():
+        if not keys or frame[keys].isna().any().any() or frame[keys].duplicated().any():
+            raise UnsupportedOperation(f'The join cannot verify one contribution per source row in {table}. Use a typed aggregation with an explicit measure grain.')

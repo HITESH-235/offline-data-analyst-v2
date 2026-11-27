@@ -180,6 +180,20 @@ class EntityRollupTest(unittest.TestCase):
         changed=copy.deepcopy(native); changed['entity_rollup_audit']['children'][0]['unmatched_entities']=0
         self.assertFalse(matches('entity_rollup',params,changed))
 
+    def test_raw_key_projection_only_collapses_with_the_same_identity_and_label(self):
+        params=invoice_plan()
+        params['parent_values'].extend([
+            dict(column='invoice_ref',label='invoice_ref'),
+            dict(column='invoice_ref',label='Display reference'),
+            dict(column='billed_usd',label='Independent amount',unit='USD'),
+        ])
+        result, failed, _=self.send(params)
+        self.assertFalse(failed,result['content'])
+        self.assertEqual(result['results']['columns'],
+                         ['invoice_ref','Billed','Display reference','Independent amount','Collected'])
+        self.assertTrue(all(row['invoice_ref']==row['Display reference'] and row['Billed']==row['Independent amount']
+                            for row in result['results']['data']))
+
     def test_invoice_difference_uses_staged_totals_including_unmatched_and_negative(self):
         params = invoice_plan()
         params['derived'] = dict(label='Balance', operation='subtract', left='Billed', right='Collected')
