@@ -192,13 +192,18 @@ class RequestDeadlineTest(unittest.TestCase):
         def run():
             token = current_request.set(control)
             try:
-                SandboxRunner.run_code('fixture', 'result = 1')
+                SandboxRunner.run_code('fixture.csv', 'result = 1')
             except BaseException:
                 pass
             finally:
                 current_request.reset(token)
                 done.set()
-        with patch('app.sandbox.runner.SandboxRunner._resolve_dataset_path', return_value='/tmp/fixture.csv'), patch('app.sandbox.runner.subprocess.Popen', side_effect=popen), patch('app.sandbox.runner.persist_captures', create=True) as captures:
+        from types import SimpleNamespace
+
+        fixture = Path(self.tmp.name,'fixture.csv')
+        fixture.write_text('value\n1\n')
+        dataset = SimpleNamespace(id=fixture.name,filepath=str(fixture),table_name=None)
+        with patch('app.sandbox.source.DatasetManager.get_dataset',return_value=dataset), patch('app.sandbox.runner.subprocess.Popen', side_effect=popen), patch('app.sandbox.runner.persist_captures', create=True) as captures:
             thread = threading.Thread(target=run, daemon=True)
             thread.start()
             self.assertTrue(started.wait(1))

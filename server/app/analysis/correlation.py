@@ -4,8 +4,11 @@ import numpy as np
 import pandas as pd
 
 
-def validate_python_correlation(captures, frame, request):
+def validate_python_correlation(captures, source, request):
     """Accept a Python matrix only when it agrees with its resolved source data."""
+    from app.sandbox.source import verified_frame
+
+    frame = verified_frame(source)
     expected = compute_correlation(frame, request.get('method', 'pearson'), request.get('columns'))
     for captured in reversed(captures):
         if captured.get('columns') != expected['columns'] or captured.get('method') != expected['method']:

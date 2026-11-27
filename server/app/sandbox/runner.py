@@ -6,7 +6,6 @@ import shutil
 import json
 import logging
 from typing import Dict, Any, Tuple, Optional
-from app.core.config import settings
 from app.services.request_control import current_request, checkpoint, RequestStopped
 from contextlib import nullcontext
 from app.core.constants import SANDBOX_TIMEOUT_SECONDS, SANDBOX_MAX_MEMORY_MB
@@ -30,30 +29,6 @@ def set_subprocess_resource_limits():
 
 class SandboxRunner:
     @staticmethod
-    def _resolve_dataset_path(dataset_id: str) -> str:
-        """
-        Resolves dataset_id against settings.DATASETS_DIR with strict path traversal validation.
-        """
-        filename = os.path.basename(dataset_id)
-        if filename != dataset_id or ".." in dataset_id or "/" in dataset_id or "\\" in dataset_id:
-            # If full valid path inside DATASETS_DIR was passed, allow if safe
-            abs_input = os.path.abspath(dataset_id)
-            datasets_dir_abs = os.path.abspath(settings.DATASETS_DIR)
-            if abs_input.startswith(datasets_dir_abs) and os.path.exists(abs_input):
-                return abs_input
-            raise ValueError(f"Path traversal check failed or invalid dataset_id: {dataset_id}")
-
-        target_path = os.path.abspath(os.path.join(settings.DATASETS_DIR, filename))
-        datasets_dir_abs = os.path.abspath(settings.DATASETS_DIR)
-        if not target_path.startswith(datasets_dir_abs):
-            raise ValueError("Dataset path traversal security check failed.")
-            
-        if not os.path.exists(target_path):
-            raise FileNotFoundError(f"Dataset '{filename}' not found in catalog.")
-            
-        return target_path
-
-    @staticmethod
     def run_code(dataset_id: str, python_code: str, project_id: Optional[str] = None, *, dataframe=None, chart_expectation=None, correlation_request=None) -> Dict[str, Any]:
         """
         Validates python_code and executes it in an isolated subprocess.
@@ -69,29 +44,24 @@ class SandboxRunner:
                 "variables": {}
             }
 
-        # 2. Resolve dataset path safely
+        from app.sandbox.source import SingleSourceInput, verified_frame
         try:
-            dataset_filepath = SandboxRunner._resolve_dataset_path(dataset_id) if dataframe is None else None
-        except Exception as resolve_err:
-            return {
-                "success": False,
-                "error": f"Dataset resolution error: {resolve_err}",
-                "stdout": "",
-                "variables": {}
-            }
+            source = SingleSourceInput(dataset_id) if dataframe is None else dataframe
+            frame = verified_frame(source, dataset_id)
+        except (ValueError, OSError) as error:
+            return {"success": False, "error": str(error), "stdout": "", "variables": {}}
 
         # 3. Initialize isolation workspace directories
         temp_dir = tempfile.mkdtemp(prefix="sandbox_run_")
         code_file_path = os.path.join(temp_dir, "user_script.py")
         
         try:
-            if dataframe is not None:
-                import sqlite3
-                from contextlib import closing
+            import sqlite3
+            from contextlib import closing
 
-                dataset_filepath = os.path.join(temp_dir, "analysis.db")
-                with closing(sqlite3.connect(dataset_filepath)) as connection:
-                    dataframe.to_sql("analysis", connection, index=False)
+            dataset_filepath = os.path.join(temp_dir, "analysis.db")
+            with closing(sqlite3.connect(dataset_filepath)) as connection:
+                frame.to_sql("analysis", connection, index=False)
 
             # Write python script to execution environment
             with open(code_file_path, "w") as f:
@@ -110,8 +80,7 @@ class SandboxRunner:
                 "--output-dir", temp_dir
             ]
             
-            if dataframe is not None:
-                cmd.extend(['--table','analysis'])
+            cmd.extend(['--table','analysis'])
 
             # Start isolated process execution
             # preexec_fn sets resource limits in the subprocess (Linux only)
@@ -171,20 +140,14 @@ class SandboxRunner:
                     try:
                         with open(exports_file) as manifest:exports=json.load(manifest)
                         if exports:
-                            verification_frame=dataframe
-                            if verification_frame is None:
-                                import pandas as pd
-                                if dataset_filepath.endswith('.csv'):verification_frame=pd.read_csv(dataset_filepath)
-                                elif dataset_filepath.endswith('.json'):verification_frame=pd.read_json(dataset_filepath)
-                                else:raise ValueError('Verified Python tables require the resolved input dataframe.')
-                            verified_tables=verify_exports(exports,verification_frame)
+                            verified_tables=verify_exports(exports,source)
                     except (ValueError,TypeError,KeyError) as invalid:error=str(invalid)
             if not error and result.returncode == 0 and correlation_request is not None:
                 from app.analysis.correlation import validate_python_correlation
                 try:
                     with open(os.path.join(temp_dir, 'correlations.json')) as manifest:
                         correlations = json.load(manifest)
-                    structured_result = validate_python_correlation(correlations, dataframe, correlation_request)
+                    structured_result = validate_python_correlation(correlations, source, correlation_request)
                 except (ValueError, OSError) as validation_error:
                     error = str(validation_error)
             if not error and result.returncode == 0 and (chart_expectation or verified_tables):

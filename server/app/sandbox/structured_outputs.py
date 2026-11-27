@@ -5,7 +5,10 @@ from app.analysis.operations import execute
 from app.services.analysis_package import validate_table
 
 
-def verify_exports(exports,frame):
+def verify_exports(exports,source):
+    from app.sandbox.source import verified_frame
+
+    frame=verified_frame(source)
     if not isinstance(exports,list):raise ValueError('Python table exports must be a list.')
     verified=[];seen=set()
     for export in exports:
@@ -16,6 +19,10 @@ def verify_exports(exports,frame):
         if not isinstance(plan,dict) or set(plan)!={'tool','parameters'} or plan['tool'] not in {'aggregation','calendar_aggregate','comparison_summary','correlation','filtering','monthly_revenue'}:
             raise ValueError('Python output requires a supported canonical calculation plan.')
         tool=plan['tool'];p=plan['parameters']
+        nested = p.get('source') if isinstance(p, dict) else None
+        if nested is not None and (not isinstance(nested, dict) or nested.get('tables') != [source.dataset_id]
+                                   or nested.get('join_keys') or nested.get('population')):
+            raise ValueError('Custom export source contradicts the verified single-source input.')
         expected=execute(tool,p,frame)
         actual=export['result'];validate_table(actual)
         if actual['columns']!=expected['columns'] or len(actual['data'])!=len(expected['data']):raise ValueError('Python table shape differs from its declared calculation.')

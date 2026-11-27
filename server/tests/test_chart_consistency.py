@@ -1,3 +1,4 @@
+from pathlib import Path
 """Histogram evidence is derived from declared calculations, independent of wording."""
 import tempfile
 import unittest
@@ -48,9 +49,10 @@ class ChartPopulationTest(unittest.TestCase):
 
 class SandboxPopulationTest(unittest.TestCase):
  def test_real_capture_compares_same_length_wrong_values_and_correct_values(self):
-  with tempfile.TemporaryDirectory() as directory,patch.object(settings,'WORKSPACE_DIR',directory):
+  with tempfile.TemporaryDirectory() as directory,patch.object(settings,'WORKSPACE_DIR',directory),patch.object(settings,'DATASETS_DIR',directory):
+   frame().to_csv(Path(directory)/'fixture.csv',index=False)
    for code,ok in [("plt.hist([10.,50.])",False),("plt.hist(df.groupby('batch')['mass_g'].sum())",True)]:
-    r=SandboxRunner.run_code('fixture',code,'chart',dataframe=frame(),chart_expectation=expectation())
+    r=SandboxRunner.run_code('fixture.csv',code,'chart',chart_expectation=expectation())
     try:
      self.assertEqual(r['success'],ok,r.get('error'))
      if ok:self.assertTrue(r['artifacts'][0]['population']['verified'])
@@ -58,8 +60,9 @@ class SandboxPopulationTest(unittest.TestCase):
     finally:SandboxRunner.cleanup(r)
  def test_export_bound_histogram_rejects_plausible_but_wrong_values(self):
   code="summary=df.groupby('batch',as_index=False)['mass_g'].sum().rename(columns={'mass_g':'Batch mass'})\nanalysis_tables={'m':summary}\nanalysis_plans={'m':{'tool':'aggregation','parameters':"+repr(PARAMS)+"}}\nplt.hist([10.,50.])"
-  with tempfile.TemporaryDirectory() as directory,patch.object(settings,'WORKSPACE_DIR',directory):
-   r=SandboxRunner.run_code('fixture',code,'chart',dataframe=frame())
+  with tempfile.TemporaryDirectory() as directory,patch.object(settings,'WORKSPACE_DIR',directory),patch.object(settings,'DATASETS_DIR',directory):
+   frame().to_csv(Path(directory)/'fixture.csv',index=False)
+   r=SandboxRunner.run_code('fixture.csv',code,'chart')
    try:self.assertFalse(r['success']);self.assertIn('population mismatch',r['error'])
    finally:SandboxRunner.cleanup(r)
 
@@ -74,7 +77,7 @@ class FinalChartSetTest(unittest.TestCase):
   replies=[reply('print(1)'),reply('print(2)'),json.dumps({'action':'final_answer','content':'There are 999 observations'})]
   contract={'outputs':[{'id':'total','kind':'aggregation','source_tables':['fixture.csv'],'parameters':PARAMS}]}
   def output(artifact):return {'verified_tables':[{'id':'total','tool':'aggregation','parameters':PARAMS,'result':result}],'artifacts':[artifact]}
-  with patch('app.llm.table_selector.TableSelector.select_tables',return_value={'tables_needed':['fixture.csv'],'join_keys':[]}),patch('app.llm.agent.DatasetManager.load_joined_dataframe',return_value=frame()),patch('app.llm.agent.MetadataService.get_profile',return_value={'columns':list(frame().columns)}),patch('app.llm.agent.OllamaClient.call_model_chat',side_effect=replies),patch('app.llm.agent._execute_tool',side_effect=[('verified',output(first)),('verified',output(second))]):
+  with patch('app.llm.table_selector.TableSelector.select_tables',return_value={'tables_needed':['fixture.csv'],'join_keys':[]}),patch('app.sandbox.source.DatasetManager.get_dataset',return_value=True),patch('app.sandbox.source.DatasetManager.load_dataset_dataframe',return_value=frame()),patch('app.llm.agent.MetadataService.get_profile',return_value={'columns':list(frame().columns)}),patch('app.llm.agent.OllamaClient.call_model_chat',side_effect=replies),patch('app.llm.agent._execute_tool',side_effect=[('verified',output(first)),('verified',output(second))]):
    r=Agent.run('Plot the declared batch-mass distribution.','COMPLEX',{},'fixture.csv',completion_contract=contract)
   self.assertFalse(r.get('failed'),r);self.assertEqual(r['artifacts'],[first,second])
   self.assertEqual(r['results']['data'],result['data']);self.assertNotIn('999',r['content'])

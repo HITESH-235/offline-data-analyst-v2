@@ -1,4 +1,5 @@
 """Fresh correlation responses through actual Python execution, with no provider calls."""
+from pathlib import Path
 import json
 import tempfile
 import unittest
@@ -47,7 +48,7 @@ class PythonCorrelationTest(unittest.TestCase):
                      patch('app.llm.table_selector.TableSelector.select_tables',return_value={'tables_needed':['fixture::Details']}), \
                      patch('app.llm.agent.DatasetManager.get_dataset',return_value=True), \
                      patch('app.llm.agent.MetadataService.get_profile',return_value={'columns':COLUMNS}), \
-                     patch('app.llm.agent.DatasetManager.load_joined_dataframe',return_value=self.frame), \
+                     patch('app.sandbox.source.DatasetManager.load_dataset_dataframe',return_value=self.frame), \
                      patch('app.llm.agent.OllamaClient.call_model_chat',side_effect=replies):
                     response,failed=process_chat_message(ChatRequest(project_id='test',dataset_id='fixture::Details',message=QUESTION),db,lambda stage:None)
                 self.assertFalse(failed,response)
@@ -80,9 +81,10 @@ class PythonCorrelationTest(unittest.TestCase):
         engine.dispose()
 
     def test_png_without_matrix_or_wrong_population_fails_before_persistence(self):
-        with tempfile.TemporaryDirectory() as directory,patch.object(settings,'WORKSPACE_DIR',directory):
+        with tempfile.TemporaryDirectory() as directory,patch.object(settings,'WORKSPACE_DIR',directory),patch.object(settings,'DATASETS_DIR',directory):
+            self.frame.to_csv(Path(directory)/'fixture.csv',index=False)
             for code in ['plt.plot([1,2],[2,4])',"corr=df.head(3).corr()\nsns.heatmap(corr)"]:
-                output=SandboxRunner.run_code('fixture',code,'test',dataframe=self.frame,correlation_request=REQUEST)
+                output=SandboxRunner.run_code('fixture.csv',code,'test',correlation_request=REQUEST)
                 try:
                     self.assertFalse(output['success'])
                     self.assertIn('requested correlation matrix',output['error'])

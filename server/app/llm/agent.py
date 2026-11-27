@@ -75,12 +75,18 @@ class Agent:
 
         # Custom execution needs a declared verifiable calculation, not a wording
         # heuristic or a chart inferred from familiar columns.
+        from app.services.planned_analysis import UnsupportedOperation
+
         specs=(completion_contract or {}).get('outputs',[])
         if intent=='COMPLEX':
-            from app.services.planned_analysis import UnsupportedOperation
             if not specs or any(not spec.get('parameters') for spec in specs):
                 raise UnsupportedOperation('Custom analysis requires complete typed output parameters. The requested expression, population and grain cannot be verified without them. No code was run.')
-            if any(len(spec.get('source_tables', [])) > 1 for spec in specs):
+            def declares_join(spec):
+                nested = spec['parameters'].get('source') or {}
+                return (len(spec.get('source_tables') or []) > 1 or spec.get('join_keys') or spec.get('join_population')
+                        or len(nested.get('tables', [])) > 1 or nested.get('join_keys') or nested.get('population'))
+
+            if any(declares_join(spec) for spec in specs):
                 raise UnsupportedOperation('Custom joined calculations cannot establish contributing row grain. Use a supported typed join; no code ran.')
             from app.analysis.operations import chart_preference
             if chart_preference((completion_contract or {}).get('chart_scope'))=='required' and not all(spec['kind']=='correlation' for spec in specs):
@@ -101,17 +107,16 @@ class Agent:
         from app.services.analysis_package import OutputAccumulator
         outputs=OutputAccumulator()
         separate_sources=bool(completion_contract and len(completion_contract['outputs'])>1 and all(s.get('source_tables') for s in completion_contract['outputs']))
-        if intent == 'COMPLEX' and not separate_sources and len(selected_tables) > 1:
+        if join_keys or (not separate_sources and len(selected_tables) > 1):
             raise UnsupportedOperation('Custom joined calculations cannot establish contributing row grain. Use a supported typed join; no code ran.')
         logger.info('Resolved analysis source: %s',source)
         steps = []
         failed_calls = {}
         dataframe = None
         try:
-            if not separate_sources and (len(selected_tables) > 1 or (
-                intent == "COMPLEX"
-            )):
-                dataframe = DatasetManager.load_joined_dataframe(selected_tables, join_keys)
+            if not separate_sources and intent == 'COMPLEX':
+                from app.sandbox.source import SingleSourceInput
+                dataframe = SingleSourceInput(selected_tables[0])
         except Exception as error:
             return {
                 "failed": True,
@@ -139,15 +144,15 @@ class Agent:
 
         # Combine schema descriptions for selected tables
         if dataframe is not None:
+            from app.sandbox.source import verified_frame
+            input_frame = verified_frame(dataframe)
             # Describe the actual Python input, not separate pre-join schemas.
             schema_desc = (
                 "PYTHON INPUT CONTRACT: `df` is already prepared by the backend.\n"
-                + ("The requested tables have ALREADY BEEN JOINED. Do not join them again or merge df with a slice of itself.\n" if len(selected_tables) > 1 else "The selected table is already loaded.\n")
-                + "Source tables: " + json.dumps(selected_tables)
-                + "\nApplied join keys: " + json.dumps(join_keys)
-                + f"\nInput rows: {len(dataframe)}. Preserve individual observations for distribution/box plots."
+                + "The selected single table is already loaded: " + json.dumps(dataframe.dataset_id)
+                + f"\nInput rows: {len(input_frame)}. Preserve individual observations for distribution/box plots."
                 + "\nUse these exact dataframe column names and types: "
-                + json.dumps({column: str(dtype) for column, dtype in dataframe.dtypes.items()})
+                + json.dumps({column: str(dtype) for column, dtype in input_frame.dtypes.items()})
             )
         else:
             schema_desc = "\n\n".join([_format_schema(p) for p in targeted_profiles])
@@ -282,9 +287,11 @@ class Agent:
                             if spec is None:raise ValueError('Multiple source outputs require an explicit output_id.')
                             names=spec['source_tables']
                             if not set(names)<=set(selected_tables):raise ValueError('Output sources must be exact table IDs from the validated selection.')
-                            keys=[k for k in join_keys if k['from_table'] in names and k['to_table'] in names]
-                            tool_frame=DatasetManager.load_joined_dataframe(names,keys)
-                            tool_dataset=names[0];tool_source={'tables':names,'join_keys':keys}
+                            if len(names) != 1:
+                                raise ValueError('An independent custom output requires one concrete source.')
+                            from app.sandbox.source import SingleSourceInput
+                            tool_dataset=names[0];tool_source={'tables':names,'join_keys':[]}
+                            tool_frame=SingleSourceInput(tool_dataset)
                         observation, tool_results = _execute_tool(
                             tool_name, parameters, tool_dataset, db, profile, project_id=project_id, dataframe=tool_frame, chart_expectation=chart_expectation,
                             correlation_request=correlation_request
@@ -427,7 +434,9 @@ def _execute_tool(
     from app.analysis.operations import REGISTRY,execute
     if tool_name in REGISTRY:
         try:
-            frame=dataframe
+            from app.sandbox.source import SingleSourceInput, verified_frame
+
+            frame=verified_frame(dataframe,dataset_id) if isinstance(dataframe,SingleSourceInput) else dataframe
             if frame is None:
                 dataset=DatasetManager.get_dataset(db,dataset_id)
                 if not dataset:raise ValueError('Dataset not found.')
