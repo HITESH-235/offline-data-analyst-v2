@@ -5,10 +5,37 @@ from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import json
+import pandas as pd
 
 
 class JoinedGrainError(ValueError):
     """A joined input repeats an observation at a required source grain."""
+
+
+def read_join_frame(conn, query, *, preserve_objects=()):
+    """Build nullable arrays without pandas' SQL reader inferring SQLite types."""
+    from app.services.request_control import checkpoint
+
+    cursor = conn.execute(query)
+    names = [column[0] for column in cursor.description]
+    data = {name: [] for name in names}
+    while rows := cursor.fetchmany(2048):
+        checkpoint()
+        for name, values in zip(names, zip(*rows)):
+            data[name].extend(values)
+    dtypes = {int: 'Int64', float: 'Float64', str: 'string'}
+    columns = {}
+    for name, values in data.items():
+        checkpoint()
+        types = {type(value) for value in values if value is not None}
+        # Start with object storage even for homogeneous columns. Constructing
+        # from a Python list can round a nullable 64-bit integer via float.
+        series = pd.Series(values, dtype=object)
+        dtype = dtypes.get(next(iter(types))) if len(types) == 1 else 'string' if not types else None
+        columns[name] = series.astype(dtype) if dtype and name not in preserve_objects else series
+    frame = pd.DataFrame(columns)
+    frame.attrs['sqlite_join_values'] = True
+    return frame
 
 
 def column_references(table_id, table, column):
@@ -236,15 +263,20 @@ class JoinedSnapshot:
         if kind == 'aggregation':
             measures = {m['label']: (m['column'], set(self.owners[m['column']])) for m in p['measures']}
             relevant = set().union(*(tables for _, tables in measures.values()))
+            analytical_columns = set(p.get('group_by', [])) | {column for column, _ in measures.values()}
         elif kind == 'comparison_summary':
             left, right = set(self.owners[p['column']]), set(self.owners[p['value_column']])
             relevant = left if left == right and len(left) == 1 else set(self.source_frames)
+            analytical_columns = set(p.get('group_by', [])) | {p['column'], p['value_column']}
         elif kind == 'calendar_aggregate':
             if p.get('category_column'):
                 raise UnsupportedOperation('Grouped calendar aggregation requires one source table without joins.')
             expression = p['metric'].get('expression')
+            analytical_columns = {p['date_column']}
             if p['metric']['aggregation'] == 'sum':
-                owners = {self.owners[column] for column in expression_columns(expression)}
+                measure_columns = expression_columns(expression)
+                analytical_columns.update(measure_columns)
+                owners = {self.owners[column] for column in measure_columns}
                 if not owners and grain:
                     relevant = {grain}
                 elif len(owners) == 1 and len(next(iter(owners))) == 1:
@@ -265,6 +297,12 @@ class JoinedSnapshot:
             scoped = within_years(scoped)
         else:
             raise UnsupportedOperation('This typed calculation does not support verified joined inputs.')
+
+        for column in sorted(analytical_columns):
+            if self.frame[column].dtype == object:
+                raise UnsupportedOperation(
+                    f'Joined grouping or calculation on {column!r} with mixed SQLite storage types '
+                    'or binary values is unsupported. The result could lose value distinctions.')
 
         if grain:
             if grain not in self.source_frames:

@@ -155,7 +155,7 @@ class DatasetManager:
         import sqlite3
         from contextlib import closing
         from app.analysis.entity_sources import catalog_database
-        from app.analysis.joined_aggregation import JoinedSnapshot, joined_projection, restore_equivalent_keys
+        from app.analysis.joined_aggregation import JoinedSnapshot, joined_projection, read_join_frame, restore_equivalent_keys
         from app.analysis.relationships import discover, flatten, quote, select_relationships, verify_sqlite_foreign_keys
         from app.services.olist_import import APPLICATION_ID, validate_join_grain
         from app.services.request_control import RequestStopped, checkpoint
@@ -204,13 +204,15 @@ class DatasetManager:
             raw = {}
             for table_id, table in tables.items():
                 checkpoint()
-                raw[table_id] = pd.read_sql_query(
-                    f"SELECT {', '.join(source_columns[table_id])} FROM {quote(table)}", conn,
-                    coerce_float=False,dtype_backend='numpy_nullable')
+                raw[table_id] = read_join_frame(conn, f"SELECT {', '.join(source_columns[table_id])} FROM {quote(table)}")
             checkpoint()
-            frame = pd.read_sql_query(
-                f"SELECT {', '.join(projection)} FROM {quote(tables[table_ids[0]])} " + " ".join(joins), conn,
-                coerce_float=False,dtype_backend='numpy_nullable')
+            # A join can remove every value of one storage class. Keep the
+            # same filter semantics on the joined and source populations.
+            preserve_objects = {column for source in raw.values()
+                                for column, dtype in source.dtypes.items() if dtype == object}
+            frame = read_join_frame(
+                conn, f"SELECT {', '.join(projection)} FROM {quote(tables[table_ids[0]])} " + " ".join(joins),
+                preserve_objects=preserve_objects)
             frame = restore_equivalent_keys(frame, bindings, owners, equivalence)
             for alias, owner in owners.items():
                 if alias not in origins:

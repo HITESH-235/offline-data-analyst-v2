@@ -261,6 +261,75 @@ class SharedJoinCorrectness(Offline):
                 for g in audit['groups']]
         self.assertEqual(actual,expected)
 
+    def test_mixed_storage_groups_stop_and_typed_filters_use_exact_source_values(self):
+        name = 'storage.sqlite'
+        parent, child = (f'{name}::{table}' for table in ('locations', 'readings'))
+        large = 9_223_372_036_854_775_807
+        with sqlite3.connect(self.root / name) as sql:
+            sql.executescript(f"""
+                CREATE TABLE locations(code INTEGER PRIMARY KEY);
+                CREATE TABLE readings(id INTEGER PRIMARY KEY, ref INTEGER REFERENCES locations(code),
+                  category, exact_id INTEGER, amount INTEGER);
+                INSERT INTO locations VALUES(1);
+                INSERT INTO readings VALUES
+                  (1,1,1,{large},7),(2,1,'1',NULL,13),(3,99,'1',NULL,17),(4,99,NULL,NULL,23);
+            """)
+            groups = sql.execute("""
+                SELECT typeof(category), category, SUM(amount) FROM readings JOIN locations ON ref=code
+                GROUP BY typeof(category), category ORDER BY typeof(category)
+            """).fetchall()
+            eligible = {kind: [row[0] for row in sql.execute(
+                'SELECT id FROM readings WHERE typeof(category)=? AND category=?', (kind, value))]
+                for kind, value in [('integer', 1), ('text', '1')]}
+        self.assertEqual(groups, [('integer', 1, 7), ('text', '1', 13)])
+        self.assertEqual(eligible, {'integer': [1], 'text': [2, 3]})
+        keys = [edge(name, 'readings', 'ref', 'locations', 'code')]
+        self.register_sources(keys, {parent: ['code'], child: ['id', 'ref', 'category', 'exact_id', 'amount']})
+        params = {'measures': [{'id':'total', 'column':'amount', 'operation':'sum', 'label':'Total'}]}
+        grouped = self.send([child, parent], keys, {**params, 'group_by':['category']}, mode='matched_only')
+        self.assert_rejected(grouped, 'mixed SQLite storage types')
+        with Session(self.engine) as db:
+            self.assertEqual(list_saved_analyses('audit', db), [])
+
+        snapshot = DatasetManager.load_joined_snapshot([child, parent], keys)
+        for raw in (snapshot.frame, snapshot.source_frames[child]):
+            values = raw.set_index('id')
+            self.assertIs(type(values.loc[1, 'category']), int)
+            self.assertIs(type(values.loc[2, 'category']), str)
+            self.assertEqual(int(values.loc[1, 'exact_id']), large)
+            self.assertTrue(values['exact_id'].isna().loc[2])
+        self.assertIsNone(snapshot.source_frames[child].set_index('id').loc[4, 'category'])
+
+        for (storage, value, total), kind in zip(groups, ('number', 'string')):
+            filtered = {**params, 'filters':[{'column':'category', 'operator':'==',
+                                             'value':value, 'value_type':kind}]}
+            if kind == 'string':
+                self.assert_rejected(self.send([child,parent], keys, filtered, chart='disabled'), 'drop 1 eligible')
+            result = self.send([child,parent], keys, filtered,
+                               mode='matched_only' if kind == 'string' else 'retain', chart='disabled')
+            self.assertEqual(result['analysis_status'], 'complete', result['content'])
+            self.assertEqual(result['results']['data'], [{'Total':total}])
+            proof = result['results']['join_evidence']['sources'][child]
+            self.assertEqual(proof['eligible_sha256'], digest(eligible[storage]))
+            self.assertEqual(proof['unmatched_sha256'], digest([3] if kind == 'string' else []))
+            package = result['analysis_package']
+            with Session(self.engine) as db:
+                saved = list_saved_analyses('audit', db)
+            self.assertIn(package, [record['analysisPackage'] for record in saved])
+            stored = next(record['analysisPackage'] for record in saved if record['analysisPackage'] == package)
+            literal = stored['tables'][0]['parameters']['filters'][0]['value']
+            self.assertIs(type(literal), type(value))
+
+        # Removing the only matched text value must not change filter semantics
+        # when the eligible text source row is still present.
+        with sqlite3.connect(self.root / name) as sql:
+            sql.execute('DELETE FROM readings WHERE id=2')
+        self.assert_rejected(self.send([child, parent], keys, filtered, chart='disabled'), 'drop 1 eligible')
+        empty = self.send([child,parent], keys, filtered, mode='matched_only', chart='disabled')
+        self.assertEqual(empty['analysis_status'], 'complete', empty['content'])
+        self.assertEqual(empty['results']['data'], [{'Total':None}])
+        self.assertEqual(empty['results']['join_evidence']['sources'][child]['unmatched_sha256'], digest([3]))
+
     def register_sources(self, keys, columns):
         self.catalog['relationships'] += keys
         for table, names in columns.items():
@@ -343,17 +412,17 @@ class SharedJoinCorrectness(Offline):
 
     def test_join_snapshot_stays_consistent_during_a_wal_write(self):
         with sqlite3.connect(self.root/'circulation.sqlite') as db:db.execute('PRAGMA journal_mode=WAL')
-        from pandas import read_sql_query
+        from app.analysis.joined_aggregation import read_join_frame
         changed=False
         def mutate_after_first_read(*args,**kwargs):
             nonlocal changed
-            result=read_sql_query(*args,**kwargs)
+            result=read_join_frame(*args,**kwargs)
             if not changed:
                 changed=True
                 with sqlite3.connect(self.root/'circulation.sqlite') as writer:
                     writer.execute('UPDATE deposits SET hours=999 WHERE id=21')
             return result
-        with patch('app.services.dataset_manager.pd.read_sql_query',side_effect=mutate_after_first_read):
+        with patch('app.analysis.joined_aggregation.read_join_frame',side_effect=mutate_after_first_read):
             snapshot=DatasetManager.load_joined_snapshot([DEPOSIT,COLLECTION,SECTOR],DEPOSIT_KEYS)
         params={'measures':[{'id':'sum','column':'hours','operation':'sum','label':'Hours'}]}
         self.assertEqual(execute('aggregation',params,snapshot)['data'],[{'Hours':18}])

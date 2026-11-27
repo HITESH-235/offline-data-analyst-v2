@@ -20,6 +20,19 @@ def parse_dates(series, column):
         raise ValueError(f"Cannot parse dates in {column!r}: {error}. No dates were silently discarded.") from None
 
 
+def _sqlite_storage_filter(series, column, operator, kind, values):
+    # SQLite storage classes have already been preserved in this object array.
+    # Match explicit literal types without pandas re-inferring the value type.
+    types = {'number': (int, float), 'string': (str,)}.get(kind, ())
+    if (operator not in ('==', 'in') or not types or
+            any(type(value) not in types or (type(value) is float and not math.isfinite(value))
+                for value in values)):
+        raise ValueError(f'Mixed SQLite storage types or binary values in {column!r} require an '
+                         'explicit number or string equality or membership filter.')
+    literals = set(values)
+    return series.map(lambda item: type(item) in types and item in literals)
+
+
 def _predicate(df, condition):
     if isinstance(condition,dict) and 'value_column' in condition:
         return column_comparison(df,condition)
@@ -41,6 +54,8 @@ def _predicate(df, condition):
         raise ValueError(f'Filter values must be scalars. {EXAMPLE}')
     if value is None and operator in ('==', '!='):
         return series.isna() if operator == '==' else series.notna()
+    if df.attrs.get('sqlite_join_values') and series.dtype == object:
+        return _sqlite_storage_filter(series, column, operator, kind, values)
     date_filter = kind == 'date' or is_datetime64_any_dtype(series) or (operator != 'contains' and bool(values) and all(isinstance(item, str) and ISO_DATE.fullmatch(item) for item in values))
     if date_filter:
         if isinstance(value,str) and value in df.columns:
