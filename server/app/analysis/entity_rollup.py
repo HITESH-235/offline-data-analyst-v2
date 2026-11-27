@@ -9,6 +9,7 @@ import pandas as pd
 
 from app.analysis.entity_sources import catalog_database, key_family, quote, verify_foreign_keys, verify_snapshot_keys
 from app.analysis.filtering import filter_data
+from app.analysis.relationships import verify_sqlite_foreign_keys
 from app.analysis.source_units import documented_unit
 from app.services.request_control import checkpoint
 
@@ -57,9 +58,11 @@ def load_frames(tables, edges, *, unique_parent):
     """Read the participating tables from one SQLite snapshot."""
     path, names = catalog_database(tables)
     with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+        db.execute('PRAGMA foreign_keys=ON')
         db.execute('BEGIN')
         db.execute('SELECT name FROM sqlite_master').fetchall()
         verify_snapshot_keys(db, names, edges, unique_parent=unique_parent)
+        verify_sqlite_foreign_keys(db, (names[edge['from_table']] for edge in edges))
         frames = {}
         for name, table in names.items():
             checkpoint()

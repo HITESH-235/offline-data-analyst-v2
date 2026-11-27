@@ -1,10 +1,21 @@
 """Resolve whole SQLite foreign-key constraints, never individual predicates."""
 from collections import defaultdict
+import sqlite3
 from string import ascii_lowercase, ascii_uppercase
 
 
 def quote(name):
     return '"' + name.replace('"', '""') + '"'
+
+
+def verify_sqlite_foreign_keys(conn, child_tables):
+    """Check parent index compatibility on an FK-enabled read snapshot."""
+    for child in sorted(set(child_tables)):
+        try:
+            # Compile only. Unlike foreign_key_check, this does not check rows.
+            conn.execute(f'EXPLAIN INSERT INTO {quote(child)} DEFAULT VALUES').fetchall()
+        except sqlite3.OperationalError as error:
+            raise ValueError(f'SQLite foreign key validation failed for {child!r}: {error}') from error
 
 
 def primary_key(conn, table):

@@ -156,7 +156,7 @@ class DatasetManager:
         from contextlib import closing
         from app.analysis.entity_sources import catalog_database
         from app.analysis.joined_aggregation import JoinedSnapshot, joined_projection, restore_equivalent_keys
-        from app.analysis.relationships import discover, flatten, quote, select_relationships
+        from app.analysis.relationships import discover, flatten, quote, select_relationships, verify_sqlite_foreign_keys
         from app.services.olist_import import APPLICATION_ID, validate_join_grain
         from app.services.request_control import RequestStopped, checkpoint
 
@@ -176,10 +176,7 @@ class DatasetManager:
             if conn.execute('PRAGMA application_id').fetchone()[0] == APPLICATION_ID:
                 validate_join_grain(tables.values())
             relationships = select_relationships(table_ids, join_keys, list(discover(conn, tables)))
-            for child in {rel['from_table'] for rel in relationships}:
-                # Preparing bytecode detects SQLite foreign-key mismatches without
-                # executing a mutation or rejecting legitimate unmatched inputs.
-                conn.execute(f'EXPLAIN INSERT INTO {quote(tables[child])} DEFAULT VALUES').fetchall()
+            verify_sqlite_foreign_keys(conn, (tables[rel['from_table']] for rel in relationships))
             keys = [key for edge in relationships for key in flatten(edge)]
             edges = [(k['from_table'],k['from_column'],k['to_table'],k['to_column']) for k in keys]
             schema = {table_id: conn.execute(f'PRAGMA table_xinfo({quote(table)})').fetchall()

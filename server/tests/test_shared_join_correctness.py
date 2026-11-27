@@ -261,6 +261,86 @@ class SharedJoinCorrectness(Offline):
                 for g in audit['groups']]
         self.assertEqual(actual,expected)
 
+    def register_sources(self, keys, columns):
+        self.catalog['relationships'] += keys
+        for table, names in columns.items():
+            self.profiles[table] = self.catalog['tables'][table] = {'columns':names}
+
+    def staged_collation_fixture(self, valid):
+        name = 'collation_valid.sqlite' if valid else 'collation_invalid.sqlite'
+        parent, child = (f'{name}::{table}' for table in ('basins', 'observations'))
+        with sqlite3.connect(self.root / name) as sql:
+            sql.executescript(f"""
+                CREATE TABLE basins(code TEXT COLLATE NOCASE, actual INTEGER, threshold INTEGER);
+                CREATE UNIQUE INDEX basin_code ON basins(code COLLATE {'NOCASE' if valid else 'BINARY'});
+                CREATE TABLE observations(id INTEGER PRIMARY KEY, basin TEXT REFERENCES basins(code), amount INTEGER);
+                INSERT INTO basins VALUES('A',10,5),('B',3,5),('C',10,5);
+                INSERT INTO observations VALUES(1,'A',7),(2,'A',7),(3,'C',NULL);
+            """)
+            sql.execute('PRAGMA foreign_keys=ON')
+            if valid:
+                self.assertEqual(sql.execute('PRAGMA foreign_key_check').fetchall(), [])
+            else:
+                with self.assertRaisesRegex(sqlite3.OperationalError, 'foreign key mismatch'):
+                    sql.execute('PRAGMA foreign_key_check').fetchall()
+        keys = [edge(name, 'observations', 'basin', 'basins', 'code')]
+        self.register_sources(keys, {parent:['code','actual','threshold'], child:['id','basin','amount']})
+        return name, parent, child, keys
+
+    def test_staged_rollup_checks_sqlite_parent_collation_and_preserves_unmatched_parents(self):
+        for valid in (False, True):
+            name, parent, child, keys = self.staged_collation_fixture(valid)
+            params = {'parent_table':parent, 'entity_key':'code',
+                      'children':[{'table':child, 'foreign_key':'basin', 'column':'amount',
+                                   'label':'Amount', 'no_match':'zero', 'missing_amounts':'propagate'}]}
+            result = self.send([parent,child], keys, params, kind='entity_rollup')
+            if not valid:
+                self.assert_rejected(result, 'foreign key mismatch')
+                with Session(self.engine) as db:
+                    self.assertEqual(list_saved_analyses('audit', db), [])
+                continue
+            with sqlite3.connect(self.root / name) as sql:
+                expected = sql.execute("""
+                    SELECT code, CASE WHEN records IS NULL THEN 0 WHEN records=usable THEN total END
+                    FROM basins LEFT JOIN (
+                        SELECT basin, COUNT(*) records, COUNT(amount) usable, SUM(amount) total
+                        FROM observations GROUP BY basin
+                    ) ON code=basin ORDER BY code
+                """).fetchall()
+            self.assertEqual(result['analysis_status'], 'complete', result['content'])
+            self.assertEqual(expected, [('A',14), ('B',0), ('C',None)])
+            self.assertEqual([tuple(row.values()) for row in result['results']['data']], expected)
+
+    def test_staged_comparison_checks_sqlite_parent_collation_and_preserves_exclusions(self):
+        for valid in (False, True):
+            name, parent, child, keys = self.staged_collation_fixture(valid)
+            params = {'population_table':parent, 'entity_key':'code', 'observations_table':child,
+                      'observation_key':'basin',
+                      'measurement':{'name':'Mean', 'aggregation':'mean', 'expression':{'column':'amount'}},
+                      'comparison':{'column':'actual', 'value_column':'threshold', 'operator':'>',
+                                    'value_type':'number'}}
+            result = self.send([parent,child], keys, params, kind='entity_comparison')
+            if not valid:
+                self.assert_rejected(result, 'foreign key mismatch')
+                with Session(self.engine) as db:
+                    self.assertEqual(list_saved_analyses('audit', db), [])
+                continue
+            with sqlite3.connect(self.root / name) as sql:
+                expected = sql.execute("""
+                    SELECT actual>threshold, COUNT(*), COUNT(mean), SUM(records IS NULL),
+                           SUM(records IS NOT NULL AND mean IS NULL), AVG(mean)
+                    FROM basins LEFT JOIN (
+                        SELECT basin, COUNT(*) records, AVG(amount) mean FROM observations GROUP BY basin
+                    ) ON code=basin GROUP BY actual>threshold ORDER BY actual>threshold DESC
+                """).fetchall()
+            self.assertEqual(result['analysis_status'], 'complete', result['content'])
+            self.assertEqual(expected, [(1,2,1,0,1,7.0), (0,1,0,1,0,None)])
+            audit = result['results']['entity_audit']
+            actual = [(int(group['classification']=='Matched'), group['comparable_count'],
+                       group['contributing_count'], group['missing_record_count'],
+                       group['unusable_measurement_count'], group['mean']) for group in audit['groups']]
+            self.assertEqual(actual, expected)
+
     def test_join_snapshot_stays_consistent_during_a_wal_write(self):
         with sqlite3.connect(self.root/'circulation.sqlite') as db:db.execute('PRAGMA journal_mode=WAL')
         from pandas import read_sql_query
