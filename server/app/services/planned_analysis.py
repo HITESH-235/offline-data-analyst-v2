@@ -33,6 +33,7 @@ def validate_columns(kind,p,source,catalog):
     if needed-available:raise ContractError('$.analysis_plan.parameters','unknown source columns: '+', '.join(sorted(needed-available)))
 
 def run(plan,db,emit):
+    from app.services.ranking_source import is_ranking, source_version
     from app.analysis.aggregate_specification import bind_documented_units
     from app.analysis.joined_aggregation import JoinedGrainError, bind_columns
     from app.services.analysis_package import OutputAccumulator
@@ -78,7 +79,11 @@ def run(plan,db,emit):
             elif out['kind'] == 'calendar_aggregate' and params['metric'].get('expression'):
                 from app.analysis.entity_comparison import expression_columns
                 grain_columns = tuple(sorted(expression_columns(params['metric']['expression'])))
-            key=(repr(source),joined_aggregate,grain_columns)
+            ranked = is_ranking(out['kind'], params)
+            # Capture a fresh input for each ranking so evidence cannot describe
+            # a newer source than a frame reused by a previous output.
+            key=(repr(source),joined_aggregate,grain_columns,i if ranked else None)
+            version = source_version(source,catalog) if ranked else None
             with phase('data_loading',out['id']) as load_timing:
                 if out['kind'] in STAGED_OPERATIONS:
                     key=(out['kind'],key)
@@ -108,6 +113,10 @@ def run(plan,db,emit):
             with phase('calculation',out['id']) as calculation_timing:
                 result=execute(out['kind'],params,cache[key])
             with phase('output_verification',out['id']) as verification_timing:
+                if version and version == source_version(source,MetadataService.get_catalog_index().get('tables',{})):
+                    from app.analysis.operations import stamp
+                    result['ranking_source_version'] = version
+                    stamp(out['kind'],params,result)
                 outputs.record(out['kind'],params,result,source,len(steps),out['id'],contract)
             step['timings_ms']={r['phase']:r['duration_ms'] for r in (source_timing,load_timing,calculation_timing,verification_timing)}
         except (ValueError,TypeError,KeyError) as error:

@@ -1,6 +1,7 @@
 import json
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 from app.storage.sqlite.session import get_db
@@ -98,6 +99,31 @@ def list_saved_analyses(project_id: str, db: Session = Depends(get_db)):
     return snapshots
 
 
+class RankingLimit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    limit: int = Field(strict=True, ge=1, le=100000)
+
+
+@router.post("/{project_id}/analyses/{analysis_id}/outputs/{output_id}/expand")
+async def expand_saved_ranking(project_id: str, analysis_id: str, output_id: str, body: RankingLimit,
+                               connection: Request):
+    from app.api.v1.chat import supervised_events
+    from app.core.config import settings
+    from app.services.request_control import RequestControl
+    from app.services.saved_ranking import expand
+
+    control = RequestControl(settings.CHAT_REQUEST_TIMEOUT_SECONDS)
+    async for event in supervised_events((project_id, analysis_id, output_id, body.limit), control, connection,
+                                          process=expand):
+        if event['stage'] == 'timed_out':
+            raise HTTPException(504, 'Ranking expansion reached its deadline. No report was saved.')
+        if 'error' in event:
+            raise HTTPException(event.get('status_code', 500), event['error'])
+        if 'result' in event:
+            return {**event['result'], 'elapsed_ms': event['elapsed_ms']}
+    raise HTTPException(499, 'Ranking expansion cancelled.')
+
+
 @router.delete("/{project_id}/analyses/{analysis_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_saved_analysis(project_id: str, analysis_id: str, db: Session = Depends(get_db)):
     from app.services.chart_artifacts import stage_artifact_deletion
@@ -159,7 +185,9 @@ def list_project_messages(project_id: str, before: str = None, db: Session = Dep
     safe_metadata = case((func.length(DBChatHistory.metadata_json) <= 8 * 1024 * 1024,
                           DBChatHistory.metadata_json), else_=None).label('metadata')
     query = db.query(DBChatHistory.id, DBChatHistory.role, DBChatHistory.content,
-                     DBChatHistory.created_at, safe_metadata).filter(DBChatHistory.project_id == project_id)
+                     DBChatHistory.created_at, safe_metadata).filter(DBChatHistory.project_id == project_id,
+                         func.json_extract(case((func.json_valid(DBChatHistory.metadata_json) == 1,
+                                                 DBChatHistory.metadata_json), else_='{}'), '$.report_action').is_(None))
     if before:
         cursor = db.query(DBChatHistory.id, DBChatHistory.created_at).filter(DBChatHistory.id == before, DBChatHistory.project_id == project_id).first()
         if not cursor:

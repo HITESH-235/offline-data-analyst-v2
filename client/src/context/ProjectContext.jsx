@@ -281,6 +281,16 @@ export const ProjectProvider = ({ children }) => {
     }
   };
 
+  const expandRanking = async (projectId, analysisId, outputId, limit, signal) => {
+    const path = [projectId, analysisId, outputId].map(encodeURIComponent);
+    const response = await fetch(`${BACKEND_URL}/projects/${path[0]}/analyses/${path[1]}/outputs/${path[2]}/expand`, {
+      method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ limit }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Could not expand this ranking.");
+    return data;
+  };
+
   // 9. Generate Executive Report
   const generateReport = async (title, content) => {
     if (!activeProjectId) return;
@@ -330,6 +340,7 @@ export const ProjectProvider = ({ children }) => {
       sendChatMessage,
       selectClarification: (clarificationId, option) => sendChatMessage(option.label, { clarificationId, optionId: option.id }),
       loadSavedAnalyses,
+      expandRanking,
       deleteSavedAnalysis,
       loadChatHistory,
       generateReport

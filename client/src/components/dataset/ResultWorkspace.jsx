@@ -1,9 +1,10 @@
 import { Table2, ChartBar, CircleCheck, TriangleAlert, CircleX } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import CalculationDetails from "../chat/CalculationDetails";
 import ResultTable from "../chat/ResultTable";
 import ChartArtifact from "./ChartArtifact";
 import ResultChart from "./ResultChart";
+import { useProject } from "../../context/ProjectContext";
 import { calculationOutputs, chartsForOutput, chartControlsAvailable } from "./analysisPackage";
 
 function OutputCharts({ table, snapshot, charts, active }) {
@@ -19,7 +20,48 @@ function OutputCharts({ table, snapshot, charts, active }) {
   </>;
 }
 
-export default function ResultWorkspace({ snapshot }) {
+function RankingExpansion({ table, snapshot, onOpenResult }) {
+  const { activeProjectId, expandRanking } = useProject();
+  const scope = table?.result.result_scope;
+  const current = scope?.limit;
+  const [limit, setLimit] = useState(Math.min(100000, current * 2));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef(null);
+  useEffect(() => () => request.current?.abort(), []);
+  if (!current || current >= 100000 || scope.returned_row_count >= scope.full_group_count ||
+      snapshot.analysisPackage?.status !== 'complete' || !table.parameters?.group_by?.length) return null;
+  if (!table.result.ranking_source_version) return <p className="chart-footnote">To expand this ranking, run it again from the current dataset. This saved report has no verifiable source version.</p>;
+  const submit = async event => {
+    event.preventDefault();
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError('');
+    try {
+      const expanded = await expandRanking(activeProjectId, snapshot.id, table.id, limit, controller.signal);
+      if (!controller.signal.aborted) onOpenResult({ ...expanded, fromLibrary: snapshot.fromLibrary });
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure.message);
+    } finally {
+      if (!controller.signal.aborted) {
+        request.current = null;
+        setBusy(false);
+      }
+    }
+  };
+  return <form className="workspace-toolbar" onSubmit={submit}>
+    <label>New ranking limit <input type="number" className="input-text" value={limit}
+      min={current + 1} max={100000} required disabled={busy} onChange={event => setLimit(event.target.value === '' ? '' : Number(event.target.value))} /></label>
+    <button type="submit" className="btn btn-secondary" disabled={busy || !Number.isInteger(limit) || limit <= current || limit > 100000}>
+      {busy ? 'Expanding…' : 'Save expanded ranking'}
+    </button>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
+export default function ResultWorkspace({ snapshot, onOpenResult }) {
   const pack=snapshot.analysisPackage;
   const tables=calculationOutputs(snapshot);
   const [selected,setSelected]=useState(tables[0]?.id);
@@ -46,6 +88,10 @@ export default function ResultWorkspace({ snapshot }) {
       </button>)}
       <span className="result-dimensions">{table?`${table.result.data.length.toLocaleString()} rows / ${table.result.columns.length} columns`:`${artifacts.length} captured exports`}</span>
     </div>
+    {pack?.ranking_expansion && <p role="status">
+      Expanded to {pack.ranking_expansion.limit.toLocaleString()} requested groups · {pack.ranking_expansion.available_groups.toLocaleString()} groups available.
+    </p>}
+    {table && <RankingExpansion key={table.id} table={table} snapshot={snapshot} onOpenResult={onOpenResult} />}
     <p className="result-source">Source: {table?.source?.tables?.join(' · ') || snapshot.tables?.join(' · ') || 'Unavailable'}{table?.result.source_observation_count!=null?` · ${table.result.source_observation_count.toLocaleString()} source observations`:''}</p>
     {tables.map(t=><div className="result-output" key={t.id} hidden={table?.id!==t.id}>
       <div hidden={activeView!=='Table'}><ResultTable result={t.result}/></div>

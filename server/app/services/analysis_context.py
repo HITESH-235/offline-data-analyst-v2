@@ -29,7 +29,9 @@ def code_facts(code):
 
 def latest_assistant(db, project_id):
     return db.query(DBChatHistory).filter(
-        DBChatHistory.project_id == project_id, DBChatHistory.role == 'assistant'
+        DBChatHistory.project_id == project_id, DBChatHistory.role == 'assistant',
+        func.json_extract(case((func.json_valid(DBChatHistory.metadata_json) == 1, DBChatHistory.metadata_json),
+                               else_='{}'), '$.report_action').is_(None),
     ).order_by(DBChatHistory.created_at.desc(), DBChatHistory.id.desc()).first()
 
 

@@ -31,7 +31,7 @@ def stopped_result(control):
             "content": "The analysis reached its request deadline. No result was published. Please try again." if control.reason == "timed_out" else "The analysis was cancelled. No result was published."}
 
 
-async def supervised_events(request, control, connection=None):
+async def supervised_events(request, control, connection=None, *, process=None):
     loop = asyncio.get_running_loop()
     events = asyncio.Queue()
 
@@ -49,7 +49,7 @@ async def supervised_events(request, control, connection=None):
         token = current_request.set(control)
         try:
             with SessionLocal() as db:
-                result, failed = process_chat_message(request, db, emit)
+                result, failed = (process or process_chat_message)(request, db, emit)
             # Publication sets outcome under the same fence as the DB commit.
             # The supervisor can observe it even if the worker is descheduled here.
             with control.lock:

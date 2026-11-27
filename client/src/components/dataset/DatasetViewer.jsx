@@ -46,7 +46,7 @@ export const DatasetViewer = ({ datasetName, activeTab, setActiveTab, selectedRe
       <div className="workspace-body" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {activeTab === "saved" ? <SavedAnalyses onOpenResult={onOpenResult} /> : activeTab === "result" ? (
           selectedResult ? (
-            <ResultWorkspace key={selectedResult.openId} snapshot={selectedResult} />
+            <ResultWorkspace key={selectedResult.openId} snapshot={selectedResult} onOpenResult={onOpenResult} />
           ) : <div className="workspace-empty"><List size={28} /><h2>Your next insight belongs here</h2><p>Open a result from chat or Saved Analyses to explore its table, chart, and calculation.</p></div>
         ) : isLoading ? (
           <p role="status">Loading dataset…</p>
