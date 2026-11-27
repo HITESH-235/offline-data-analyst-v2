@@ -3,6 +3,8 @@ import copy
 import re
 import hashlib
 
+from app.analysis.source_units import documented_unit
+
 
 def from_legacy(value):
     from app.analysis.operations import ContractError
@@ -76,12 +78,9 @@ def bind_documented_units(parameters, origins, catalog):
         if origin is None:
             continue
         table, column = origin
-        semantics = catalog.get(table, {}).get('documented_semantics') or {}
-        units = semantics.get('units') if isinstance(semantics, dict) else None
-        documented = units.get(column) if isinstance(units, dict) else None
-        if not isinstance(documented, str) or not documented.strip():
+        documented = documented_unit(catalog, table, column)
+        if documented is None:
             continue
-        documented = documented.strip()
         requested = measure.get('unit', '').strip()
         if requested and requested != documented:
             raise ValueError(

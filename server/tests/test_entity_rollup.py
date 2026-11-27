@@ -11,7 +11,7 @@ import pandas as pd
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.analysis.operations import execute, matches
+from app.analysis.operations import ContractError, execute, guard_repair, matches, validate
 from app.api.v1.chat import process_chat_message
 from app.api.v1.projects import list_saved_analyses
 from app.core.config import settings
@@ -179,6 +179,112 @@ class EntityRollupTest(unittest.TestCase):
         self.assertEqual(native['units'],{'Insured':'EUR','Approved labor':'EUR','2025 parts':'EUR'})
         changed=copy.deepcopy(native); changed['entity_rollup_audit']['children'][0]['unmatched_entities']=0
         self.assertFalse(matches('entity_rollup',params,changed))
+
+    def test_invoice_difference_uses_staged_totals_including_unmatched_and_negative(self):
+        params = invoice_plan()
+        params['derived'] = dict(label='Balance', operation='subtract', left='Billed', right='Collected')
+        params['chart_measure'] = 'Balance'
+        with sqlite3.connect(self.root/'wharf_ledger.sqlite') as db:
+            expected = db.execute("""
+                WITH totals AS (SELECT invoice_link, SUM(collected_usd) AS collected, COUNT(*) AS n
+                                FROM payments GROUP BY invoice_link)
+                SELECT invoice_ref,billed_usd,CASE WHEN n IS NULL THEN 0 ELSE collected END,
+                       billed_usd - CASE WHEN n IS NULL THEN 0 ELSE collected END
+                FROM invoices LEFT JOIN totals ON invoice_ref=invoice_link ORDER BY invoice_ref
+            """).fetchall()
+        self.assertEqual([row[-1] for row in expected], [50, 79, -901, 71, -380])
+        result, failed, calls = self.send(params, 'Report billed less collected for each invoice in USD, including unpaid invoices as zero collected. Chart the difference.', chart='required')
+        self.assertFalse(failed, result['content'])
+        self.assertEqual(calls, 1)
+        native, package = self.assert_report(result, expected, params)
+        self.assertEqual(native['units']['Balance'], 'USD')
+        self.assertEqual(native['entity_rollup_audit']['derived'], {
+            **params['derived'], 'unit': 'USD', 'undefined_entities': 0,
+            'operands': [
+                dict(label='Billed', source_table=params['parent_table'], source_column='billed_usd', operation='parent_value', unit='USD'),
+                dict(label='Collected', source_table=params['children'][0]['table'], source_column='collected_usd', operation='sum', unit='USD'),
+            ],
+        })
+        self.assertEqual(package['charts'][0]['specification']['y'], 'Balance')
+        self.assertIn('Billed − Collected', result['content'])
+        altered=copy.deepcopy(native)
+        altered['entity_rollup_audit']['derived']['left']='Collected'
+        self.assertFalse(matches('entity_rollup',params,altered))
+
+    def test_sum_of_two_children_preserves_missing_rules_and_documented_units(self):
+        params = asset_plan()
+        params['derived'] = dict(label='Maintenance', operation='add', left='Approved labor', right='2025 parts')
+        del params['chart_measure']  # Prefer the derived measure when no chart measure is explicit.
+        for child in params['children']:
+            self.catalog['tables'][child['table']]['documented_semantics'] = {'units': {child['column']: child.pop('unit')}}
+        with sqlite3.connect(self.root/'plant.sqlite') as db:
+            expected = db.execute("""
+                WITH work AS (
+                 SELECT machine,SUM(charge) AS amount,COUNT(*) AS n FROM labor WHERE decision='approved' GROUP BY machine
+                ), materials AS (
+                 SELECT asset,CASE WHEN COUNT(*)=COUNT(cost) THEN SUM(cost) END AS amount
+                 FROM parts WHERE posted>='2025-01-01' AND posted<'2026-01-01' GROUP BY asset
+                )
+                SELECT asset_no,insured,CASE WHEN work.n IS NULL THEN 0 ELSE work.amount END,materials.amount,
+                       (CASE WHEN work.n IS NULL THEN 0 ELSE work.amount END) + materials.amount
+                FROM machines LEFT JOIN work ON machine=asset_no LEFT JOIN materials ON asset=asset_no
+                WHERE status='active' ORDER BY asset_no
+            """).fetchall()
+        self.assertEqual([row[-1] for row in expected], [36,None,None,None])
+        result, failed, calls = self.send(params, 'Add the approved labor and eligible parts totals for each active asset. Chart maintenance cost.', chart='required')
+        self.assertFalse(failed, result['content'])
+        self.assertEqual(calls, 1)
+        native, package = self.assert_report(result, expected, params)
+        self.assertEqual(native['units'], {'Insured':'EUR','Approved labor':'EUR','2025 parts':'EUR','Maintenance':'EUR'})
+        self.assertEqual(native['entity_rollup_audit']['derived']['undefined_entities'], 3)
+        self.assertEqual(package['charts'][0]['specification']['y'], 'Maintenance')
+
+    def test_required_derived_chart_never_substitutes_a_child_chart(self):
+        params = asset_plan()
+        params['derived'] = dict(label='Maintenance', operation='add', left='Approved labor', right='2025 parts')
+        params['chart_measure'] = 'Maintenance'
+        params['filters'].append(dict(column='asset_no', operator='>', value=101))
+        result, failed, _ = self.send(params, chart='required')
+        self.assertTrue(failed)
+        self.assertEqual(result['analysis_status'], 'incomplete')
+        self.assertEqual(result['analysis_package']['charts'], [])
+        self.assertTrue(all(row['Maintenance'] is None for row in result['results']['data']))
+
+    def test_unknown_and_ambiguous_operand_references_are_rejected(self):
+        params = invoice_plan()
+        params['derived'] = dict(label='Balance', operation='subtract', left='Billed', right='collected_usd')
+        with self.assertRaisesRegex(ContractError, 'two distinct exact'):
+            validate('entity_rollup', params)
+        params['derived']['right'] = 'Collected'
+        params['derived']['label'] = ' collected '
+        with self.assertRaisesRegex(ContractError, 'distinct and unambiguous'):
+            validate('entity_rollup', params)
+        params['derived']['label'] = 'Balance'
+        plan = {'intent':'SIMPLE','analysis_plan':{'source':{'tables':[params['parent_table']]},
+            'outputs':[{'id':'trial','kind':'entity_rollup','parameters':params}]}}
+        changed = copy.deepcopy(plan)
+        d = changed['analysis_plan']['outputs'][0]['parameters']['derived']
+        d['left'], d['right'] = d['right'], d['left']
+        with self.assertRaisesRegex(ContractError, 'derived.left'):
+            guard_repair(plan, changed)
+
+    def test_unknown_incompatible_and_conflicting_units_block_publication(self):
+        params = invoice_plan()
+        params['derived'] = dict(label='Balance', operation='subtract', left='Billed', right='Collected')
+        child = params['children'][0]
+        for unit, reason in [(None,'established unit'),('EUR','incompatible units')]:
+            with self.subTest(unit=unit):
+                child['unit'] = unit
+                result, failed, _ = self.send(params)
+                self.assertTrue(failed)
+                self.assertIn(reason, result['content'])
+                self.assertEqual(result['analysis_package']['tables'], [])
+        child['unit'] = 'USD'
+        self.catalog['tables'][child['table']]['documented_semantics'] = {'units': {child['column']:'GBP'}}
+        result, failed, _ = self.send(params)
+        self.assertTrue(failed)
+        self.assertIn('source unit', result['content'])
+        self.assertEqual(result['analysis_package']['tables'], [])
 
     def test_invalid_relationship_and_parent_grain_stop_publication(self):
         p=invoice_plan(); p['children'][0]['foreign_key']='receipt_ref'

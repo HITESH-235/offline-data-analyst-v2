@@ -239,6 +239,13 @@ class EntityChildSum(EntityValue):
     missing_amounts:Literal['ignore','propagate']
 
 
+class EntityDerivedMeasure(Typed):
+    label:str=Field(min_length=1)
+    operation:Literal['add','subtract']
+    left:str=Field(min_length=1)
+    right:str=Field(min_length=1)
+
+
 class EntityRollup(Typed):
     parent_table:str=Field(min_length=1)
     entity_key:str=Field(min_length=1)
@@ -246,6 +253,7 @@ class EntityRollup(Typed):
     filters:list[Predicate]=optional_default(list)
     children:list[EntityChildSum]=Field(min_length=1,max_length=4)
     chart_measure:str|None=None
+    derived:EntityDerivedMeasure|None=None
 
     @model_validator(mode='after')
     def bounded_grain(self):
@@ -255,8 +263,18 @@ class EntityRollup(Typed):
         labels=[self.entity_key, *(value.label for value in [*self.parent_values,*self.children])]
         if any(not label.strip() for label in labels) or len(set(labels))!=len(labels):
             raise ValueError('entity key and output labels must be distinct and nonblank')
-        if self.chart_measure is not None and self.chart_measure not in {child.label for child in self.children}:
-            raise ValueError('chart_measure must name one child sum label')
+        chart_labels={child.label for child in self.children}
+        if self.derived:
+            output_labels=set(labels[1:])
+            d=self.derived
+            normalized=[label.strip().casefold() for label in [*labels,d.label]]
+            if not normalized[-1] or len(set(normalized))!=len(normalized):
+                raise ValueError('derived output and input labels must be distinct and unambiguous')
+            if d.left not in output_labels or d.right not in output_labels or d.left==d.right:
+                raise ValueError('derived operands must name two distinct exact parent-value or child-sum labels')
+            chart_labels.add(d.label)
+        if self.chart_measure is not None and self.chart_measure not in chart_labels:
+            raise ValueError('chart_measure must name one child sum or derived label')
         return self
 
 
@@ -859,7 +877,7 @@ def repair_invariants(value):
                 if key in {'chart_scope','output','scope','result_scope'} and val is not None:
                     normalized=ChartScope.model_validate(val).model_dump() if key=='chart_scope' else without_optional_nulls(val)
                     atoms[path+'.'+key]=json.dumps(normalized,sort_keys=True)
-                elif key in {'years','grain','date_column','category_column','compare','divide_by','unit','source_tables','tables','limit','join_keys','group_by','sort_by','ascending','population_table','observations_table','entity_key','observation_key','weighting','group_aggregation','aggregation','id','column','operation','label','choice','invalid_field'}:
+                elif key in {'years','grain','date_column','category_column','compare','divide_by','unit','source_tables','tables','limit','join_keys','group_by','sort_by','ascending','population_table','observations_table','entity_key','observation_key','weighting','group_aggregation','aggregation','id','column','operation','label','left','right','choice','invalid_field'}:
                     if val is not None:atoms[path+'.'+key]=json.dumps(val,sort_keys=True)
                 elif key=='aggregations' and isinstance(val,dict):
                     for col,op in val.items():

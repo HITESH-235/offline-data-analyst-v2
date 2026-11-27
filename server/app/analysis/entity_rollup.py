@@ -9,6 +9,7 @@ import pandas as pd
 
 from app.analysis.entity_sources import catalog_database, key_family, quote, verify_foreign_keys
 from app.analysis.filtering import filter_data
+from app.analysis.source_units import documented_unit
 from app.services.request_control import checkpoint
 
 
@@ -117,8 +118,55 @@ def _sum_by_entity(frame, child, parent_keys, parent_type, selected_keys):
     return sums, audit
 
 
+def _derived_definition(parameters):
+    formula = parameters.get('derived')
+    if not formula:
+        return None
+    from app.services.metadata_service import MetadataService
+
+    catalog = MetadataService.get_catalog_index().get('tables', {})
+    inputs = {v['label']: (parameters['parent_table'], v, 'parent_value') for v in parameters.get('parent_values', [])}
+    inputs.update({v['label']: (v['table'], v, 'sum') for v in parameters['children']})
+    operands = []
+    for side in ('left', 'right'):
+        label = formula[side]
+        table, value, operation = inputs[label]
+        documented = documented_unit(catalog, table, value['column'])
+        declared = (value.get('unit') or '').strip()
+        if documented and declared and documented != declared:
+            raise ValueError(f'Derived operand {label!r} declares {declared!r} but its source unit is {documented!r}.')
+        unit = documented or declared
+        if not unit:
+            raise ValueError(f'Derived operand {label!r} requires an established unit from the request or catalog.')
+        operands.append({'label': label, 'operation': operation, 'source_table': table,
+                         'source_column': value['column'], 'unit': unit})
+    left, right = operands
+    if left['unit'] != right['unit']:
+        raise ValueError(f'Derived operands have incompatible units: {left["unit"]!r} and {right["unit"]!r}.')
+    return {**formula, 'unit': left['unit'], 'operands': operands}
+
+
+def _apply_derived(rows, derived):
+    left, right, output = (derived[key] for key in ('left', 'right', 'label'))
+    adding = derived['operation'] == 'add'
+    undefined = 0
+    for index, row in enumerate(rows):
+        if index % 2048 == 0:
+            checkpoint()
+        a,b = row[left],row[right]
+        if any(value is not None and not isinstance(value, (int,float)) for value in (a,b)):
+            raise ValueError(f'Derived measure {output!r} requires numeric inputs.')
+        if a is None or b is None:
+            undefined += 1
+            row[output] = None
+        else:
+            row[output] = _json_value(a+b if adding else a-b, output)
+    return undefined
+
+
 def calculate(frames, parameters):
     p = parameters
+    derived = _derived_definition(p)
     parent_name, key = p['parent_table'], p['entity_key']
     if not isinstance(frames, dict) or set(frames) != {parent_name, *(child['table'] for child in p['children'])}:
         raise ValueError('Entity rollup requires separate raw frames for the parent and each child.')
@@ -155,7 +203,15 @@ def calculate(frames, parameters):
                                      'input_parents': len(parent), 'selected_parents': len(selected), 'returned_parents': len(rows),
                                      'join': 'left after per-child aggregation', 'filters': p.get('filters', []),
                                      'children': child_audits}}
-    chart_options = [p['chart_measure']] if p.get('chart_measure') else [child['label'] for child in p['children']]
+    if derived:
+        label = derived['label']
+        columns.append(label)
+        units.update({operand['label']: operand['unit'] for operand in derived['operands']})
+        units[label] = derived['unit']
+        result['entity_rollup_audit']['derived'] = {**derived, 'undefined_entities': _apply_derived(rows, derived)}
+        provenance[label] = {'operation': 'derived', 'role': 'measure', 'formula': derived}
+    default_charts = [derived['label']] if derived else [child['label'] for child in p['children']]
+    chart_options = [p['chart_measure']] if p.get('chart_measure') else default_charts
     y = next((label for label in chart_options if any(row[label] is not None for row in rows)), None)
     if y is not None:
         result['visualization_blueprint'] = {'chart_type': 'bar', 'x': key, 'y': y, 'title': f'{y} by {key}'}

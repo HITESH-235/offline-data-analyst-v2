@@ -84,6 +84,10 @@ def table_summary(table):
             policy='zero' if child['no_match']=='zero' else 'undefined'
             lines.append(f"- **{name}**: {child['unmatched_entities']:,} entities had no matching rows ({policy}). "
                          f"{child['missing_amount_rows']:,} matching rows had missing amounts.")
+        if d:=audit.get('derived'):
+            sign='+' if d['operation']=='add' else '−'
+            lines.append(f"**{_md(d['label'])}** = {_md(d['left'])} {sign} {_md(d['right'])} ({_md(d['unit'])}). "
+                         f"{d['undefined_entities']:,} entities have an undefined operand.")
         return '\n\n'.join(lines)
     if kind=='entity_comparison':
         audit=r['entity_audit'];p=audit['parameters'];name=p['measurement']['name']
