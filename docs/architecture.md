@@ -21,6 +21,8 @@ When a measure clarification contains saved choices, chat shows them again after
 
 The staged entity comparison supports averaging observations at an entity key before comparison and equal-entity weighting. The per-entity report verifies one unique parent row per key, sums each child separately, and attaches those totals to the parent rows. It supports direct, single-column relationships within one SQLite database and one sum per child. The plan specifies separate policies for no matches and for missing amounts. General multi-hop workflows, arbitrary pre-aggregation compositions, and cross-database joins remain outside this contract. Ordinary joined aggregation checks for duplicated contributing rows.
 
+A per-entity report can add one derived value after attaching the staged totals. Use `derived: {label, operation, left, right}` with `add` or `subtract` and two exact parent-value or child-sum labels. Both operands need the same established unit. A known zero remains zero, and either undefined operand makes the derived result undefined. The saved package records the formula and both source inputs. A requested bar chart reads the derived output from that same table.
+
 ## Verification and providers
 
 The reusable tests use synthetic data and supplied plans to verify execution, publication, and saved-report reopening. Earlier isolated OpenRouter evaluations also exercised live planning across unfamiliar schemas, observed-category filters, opaque-code clarification, invoice rollups, and scoped follow-ups. These checks establish hosted behavior for the tested cases. Local Ollama inference has its own prompt-budget check, and its accuracy and latency for those cases still need a separate evaluation.

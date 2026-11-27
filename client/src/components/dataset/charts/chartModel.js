@@ -72,7 +72,8 @@ export function inspectResult(result, calculation, question = '', meaning = '') 
     }
     const declared = String(result?.data_types?.[column] ?? result?.column_types?.[column] ?? '').toLowerCase();
     const counted = ['count','count_distinct'].includes(result?.measure_provenance?.[column]?.operation) || steps.some(step => step.tool === 'aggregation' && ['count','count_distinct'].includes(step.parameters?.aggregations?.[column]));
-    if (!counted && (isIdentifier(column) || /identifier|primary.?key/.test(declared))) { ids.push(column); continue; }
+    const derivedEntityValue = result?.analysis_kind === 'entity_rollup' && result.measure_provenance?.[column]?.operation === 'derived';
+    if (!counted && !derivedEntityValue && (isIdentifier(column) || /identifier|primary.?key/.test(declared))) { ids.push(column); continue; }
     if (!values.length) continue;
     if (/date|time/.test(declared)) {
       if (values.every(value => dateValue(value) !== null)) dates.push(column);

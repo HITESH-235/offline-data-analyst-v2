@@ -30,7 +30,14 @@ export function calculationDetailSteps(calculation, pack) {
       exclusions.push(table.result.verification.empty_period_policy);
     }
     if (step.tool === 'entity_rollup') {
-      const children = table?.result?.entity_rollup_audit?.children || [];
+      const audit = table?.result?.entity_rollup_audit;
+      const children = audit?.children || [];
+      const derived = audit?.derived;
+      if (derived) {
+        const sign = derived.operation === 'add' ? '+' : '−';
+        formulas.push(`${derived.label}: ${derived.left} ${sign} ${derived.right} [${derived.unit}].`);
+        exclusions.push(`${derived.label}: undefined when either operand is undefined. Affected entities: ${derived.undefined_entities}.`);
+      }
       for (const value of p.parent_values || []) formulas.push(`${value.label}: ${p.parent_table}.${value.column}, one value per ${p.entity_key}.`);
       for (const child of p.children || []) {
         formulas.push(`${child.label}: sum(${child.table}.${child.column}) by ${child.foreign_key}, then left join to ${p.entity_key}.`);
