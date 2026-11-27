@@ -1,5 +1,6 @@
 // Pure, deterministic result inspection. Never infer measures from numeric strings.
 export const CHART_NAMES = { bar: 'Bar', line: 'Line', scatter: 'Scatter', histogram: 'Histogram', box: 'Box', heatmap: 'Heatmap' };
+export const CALENDAR_SERIES_PAGE_SIZE = 5;
 const present = value => value !== null && value !== undefined && value !== '';
 export const formatValue = value => typeof value === 'number'
   ? value.toLocaleString(undefined, { maximumFractionDigits: 20 }) : String(value);
@@ -17,10 +18,41 @@ export function dateValue(value) {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
+function groupedCalendarModel(result, data, columns) {
+  const { x, category, series, grain } = result.calendar_chart;
+  const y = series?.[0];
+  const periods = new Set(), groups = new Map();
+  const model = { data, columns, units: result.units || {}, aggregated: true, raw: false, ids: [],
+    choices: {}, types: [], preferred: '', initial: { x: '', y: '' } };
+  if (new Set([x, category, y]).size !== 3 || ![x, category, y].every(field => columns.includes(field))) return model;
+  for (const row of data) {
+    const period = row[x], group = row[category], value = row[y];
+    if (typeof period !== 'string' || (value !== null && !Number.isFinite(value))) return model;
+    if (!groups.has(group)) groups.set(group, new Map());
+    const values = groups.get(group);
+    if (values.has(period)) return model;
+    values.set(period, value);
+    periods.add(period);
+  }
+  if (![...groups.values()].every(values => values.size === periods.size) || !data.some(row => Number.isFinite(row[y]))) return model;
+
+  const labels = [...groups.keys()].map(group => group === null ? 'Missing category' : group === '' ? 'Empty category' : String(group));
+  const names = new Map();
+  labels.forEach(label => names.set(label, (names.get(label) ?? 0) + 1));
+  const categorySeries = [...groups].map(([key, values], i) => ({
+    label: names.get(labels[i]) === 1 ? labels[i] : `${labels[i]} (${key === null ? 'missing' : typeof key})`,
+    values: [...periods].map(period => values.get(period)),
+  }));
+  return { ...model, calendar: { x, category, grain, periods: [...periods], categorySeries },
+    choices: { line: [{ x, y }] }, types: ['line'], preferred: 'line', initial: { x, y },
+    reason: 'Each category follows the same chronological periods.' };
+}
+
 export function inspectResult(result, calculation, question = '', meaning = '') {
   const data = Array.isArray(result?.data) ? result.data : [];
   const columns = Array.isArray(result?.columns) ? result.columns : [];
   const calendar = result?.analysis_kind === 'calendar_aggregate' && result.calendar_chart;
+  if (calendar?.category) return groupedCalendarModel(result, data, columns);
   if (calendar && columns.includes(calendar.x) && calendar.series?.length && calendar.series.every(c => columns.includes(c)) &&
       data.every(row => calendar.series.every(c => Number.isFinite(row[c])))) {
     const y=result.analysis_context?.metric?.name || calendar.series[0];
@@ -122,8 +154,24 @@ export function unitFor(result, column) {
 const escape = text => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const quantile = (values, q) => { const n = (values.length - 1) * q, low = Math.floor(n); return values[low] + (values[Math.ceil(n)] - values[low]) * (n - low); };
 
-export function makeChart(model, type, x, y, ranking, limit = 10) {
+export function makeChart(model, type, x, y, ranking, limit = 10, seriesPage = 0) {
   if (!model.choices[type]?.some(pair => pair.x === x && pair.y === y)) return null;
+  if (model.calendar?.categorySeries) {
+    const { periods, categorySeries, grain } = model.calendar;
+    const start = seriesPage * CALENDAR_SERIES_PAGE_SIZE;
+    const groups = categorySeries.slice(start, start + CALENDAR_SERIES_PAGE_SIZE);
+    if (!groups.length) return null;
+    const unit = model.units[y];
+    const suffix = unit ? `${unit === '%' ? '' : ' '}${escape(unit)}` : '';
+    return { type, calendar: true, grouped: true, title: `${y} by calendar ${grain} and ${model.calendar.category}`,
+      xLabel: x, yLabel: y, omitted: 0, hasValues: groups.some(group => group.values.some(Number.isFinite)),
+      traces: groups.map(({ label, values }) => ({ type: 'scatter', mode: 'lines+markers',
+        name: escape(label), x: periods.map(escape), y: values, connectgaps: false,
+        hovertemplate: `%{x}: %{y:,}${suffix}<extra>${escape(label)}</extra>` })),
+      details: groups.flatMap(({ label, values }) => periods.map((period, i) =>
+        `${period} · ${label}: ${values[i] === null ? 'undefined' : formatValue(values[i])}`)),
+    };
+  }
   if (model.calendar && type === 'line') {
     const colors=['#007D73','#14212B','#637F8D','#9A613C'];
     return {type,calendar:true,title:`${y} by calendar ${model.calendar.grain}`,xLabel:x,yLabel:y,omitted:0,

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { CHART_NAMES, inspectResult, rankRows, makeChart, unitFor, escapePlotText } from './charts/chartModel';
+import { CHART_NAMES, CALENDAR_SERIES_PAGE_SIZE, inspectResult, rankRows, makeChart, unitFor, escapePlotText } from './charts/chartModel';
 import { loadPlotly } from './charts/plotly';
 import { useTheme } from '../../theme/ThemeContext';
 import { applyPlotTheme, readChartPalette } from '../../theme/chartTheme';
@@ -46,7 +46,7 @@ function Plot({ chart, active, unit }) {
           width, height: isBar ? Math.max(300, rowHeight * chart.rows.length + 95) : 370,
           paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { family: 'system-ui, sans-serif', color: '#14212B', size: 12 },
           margin: { l: isBar ? (narrow ? 125 : 175) : 60, r: chart.type === 'heatmap' ? 65 : 24, t: 20, b: 65 },
-          showlegend: Boolean(chart.calendar && chart.traces.length > 1), legend:{orientation:'h'}, hovermode: 'closest', dragmode: false, bargap: .32,
+          showlegend: Boolean(chart.grouped || chart.calendar && chart.traces.length > 1), legend:{orientation:'h'}, hovermode: 'closest', dragmode: false, bargap: .32,
           xaxis: { ...axis, title: { text: escapePlotText(chart.xLabel === unit ? unit : `${chart.xLabel}${unit && ['bar', 'histogram'].includes(chart.type) ? ` (${unit})` : ''}`), standoff: 12 },
             ...(isBar ? { rangemode: 'tozero', tickformat: '~s', nticks: narrow ? 4 : 6 } : {}),
             ...(chart.type === 'line' ? chart.calendar ? {type:'category',categoryorder:'array',categoryarray:chart.traces[0].x} : { type: 'date', nticks: narrow ? 4 : 7 } : {}) },
@@ -99,6 +99,8 @@ function ChartExplorer({ result, snapshot, active, model }) {
   const [type, setType] = useState(requestedPair?requested.chart_type:model.preferred);
   const [fields, setFields] = useState(requestedPair || model.initial);
   const [limit, setLimit] = useState(snapshot.chartScope?.top_n || 10);
+  const [seriesPage, setSeriesPage] = useState(0);
+  const seriesCount = model.calendar?.categorySeries?.length ?? 0;
   const { x, y } = fields;
   // Top N only slices this cached ranking; table sorting and pagination never enter it.
   const rankingCache=useRef(null);
@@ -110,7 +112,7 @@ function ChartExplorer({ result, snapshot, active, model }) {
     rankingCache.current={data:model.data,x,y,rows};
     return rows;
   }, [model.data,type,x,y,active]);
-  const chart = useMemo(() => makeChart(model, type, x, y, ranking, limit), [model, type, x, y, ranking, limit]);
+  const chart = useMemo(() => makeChart(model, type, x, y, ranking, limit, seriesPage), [model, type, x, y, ranking, limit, seriesPage]);
   const pairs = model.choices[type] || [];
   const xs = [...new Set(pairs.map(pair => pair.x))];
   const ys = [...new Set(pairs.filter(pair => !x || pair.x === x).map(pair => pair.y))];
@@ -134,14 +136,23 @@ function ChartExplorer({ result, snapshot, active, model }) {
         <option value="">Choose a field</option>{ys.map(value => <option key={value}>{value}</option>)}
       </select></label>}
       {type === 'bar' && <label>Show<select className="input-text" value={limit} onChange={event => setLimit(Number(event.target.value))}>{[5,10,20].map(n => <option key={n} value={n}>Top {n}</option>)}</select></label>}
+      {seriesCount > CALENDAR_SERIES_PAGE_SIZE && <label>Category series
+        <select className="input-text" value={seriesPage} onChange={event => setSeriesPage(Number(event.target.value))}>
+          {Array.from({ length: Math.ceil(seriesCount / CALENDAR_SERIES_PAGE_SIZE) }, (_, page) => {
+            const start = page * CALENDAR_SERIES_PAGE_SIZE;
+            return <option key={page} value={page}>{start + 1}–{Math.min(start + CALENDAR_SERIES_PAGE_SIZE, seriesCount)} of {seriesCount}</option>;
+          })}
+        </select>
+      </label>}
     </div>
     <details className="chart-guidance"><summary>Chart guidance</summary><p>Default: {CHART_NAMES[model.preferred]}. {model.reason}{type !== model.preferred ? ` You selected ${CHART_NAMES[type].toLowerCase()}.` : ''}</p></details>
     {!chart ? <p className="chart-notice">Several fields could fit. Choose the fields you want to compare.</p> : <>
       <h3 className="chart-title">{chart.title}</h3>
       <Plot chart={chart} active={active} unit={unit === y || unit === x ? '' : unit} />
+      {chart.grouped && !chart.hasValues && <p className="chart-notice">The displayed categories have no usable values.</p>}
       {chart.omitted > 0 && <p className="chart-notice">{chart.omitted.toLocaleString()} rows without usable values in the selected fields were omitted.</p>}
       {type === 'bar' && <p className="chart-footnote">Ranked across the full result. Zero baseline; no categories combined.</p>}
-      {type === 'line' && <p className="chart-footnote">{chart?.calendar ? 'Calendar periods in chronological order. Empty periods have zero sum/count; comparison years share the same metric and period boundaries.' : 'All usable dates, ordered chronologically. Missing values are omitted; no dates are filled in.'}</p>}
+      {type === 'line' && <p className="chart-footnote">{chart?.grouped ? result.verification?.empty_period_policy : chart?.calendar ? 'Calendar periods in chronological order. Empty periods have zero sum/count; comparison years share the same metric and period boundaries.' : 'All usable dates, ordered chronologically. Missing values are omitted; no dates are filled in.'}</p>}
       {type === 'box' && <p className="chart-footnote">Linear-interpolated quartiles; whiskers stop at observations within 1.5 × IQR. Dots show outliers.</p>}
     </>}
   </>;

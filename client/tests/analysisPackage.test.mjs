@@ -23,3 +23,33 @@ test('charts use calculated measure counts and full result rows',()=>{
  assert.deepEqual(chart.traces[0].x,[3,1]);
  assert.deepEqual(result.data,[{Region:'North','Order Count':3},{Region:'South','Order Count':1}]);
 });
+
+test('reopened grouped calendar chart reads all category pages directly from the table',()=>{
+ const category = 'site', metric = 'Energy';
+ const groups = ['A','B','C','D','E','F',null];
+ const periods = ['2025-Q1','2025-Q2','2026-Q1'];
+ const values = [[6,null,0],[2,9,null],[3,null,null],[4,8,null],[5,0,1],[null,12,3],[7,null,2]];
+ const result = {
+  analysis_kind:'calendar_aggregate', columns:['Quarter',category,metric],
+  calendar_chart:{x:'Quarter',category,series:[metric],grain:'quarter'},
+  units:{[metric]:'kWh'},
+  data:periods.flatMap((period,i)=>groups.map((group,j)=>({Quarter:period,[category]:group,[metric]:values[j][i]}))),
+ };
+ const reopened=JSON.parse(JSON.stringify({analysisPackage:{status:'complete',tables:[{id:'trend',result}]}}));
+ const [table]=calculationOutputs(reopened);
+ const model=inspectResult(table.result);
+ assert.deepEqual(model.types,['line']);
+ assert.deepEqual(model.ids,[]);
+ assert.equal(model.aggregated,true);
+ const first=makeChart(model,'line','Quarter',metric,[],10,0);
+ const last=makeChart(model,'line','Quarter',metric,[],10,1);
+ const traces=[...first.traces,...last.traces];
+ assert.equal(first.traces.length,5);
+ assert.deepEqual(traces.map(trace=>trace.name),['A','B','C','D','E','F','Missing category']);
+ assert.deepEqual(traces.map(trace=>trace.y),values);
+ assert.ok(traces.every(trace=>!trace.connectgaps && trace.hovertemplate.includes('kWh')));
+ assert.ok(traces.every(trace=>trace.x.join()===periods.join()));
+ assert.deepEqual(table.result,result);
+ table.result.data.push(table.result.data[0]);
+ assert.deepEqual(inspectResult(table.result).types,[]);
+});

@@ -19,12 +19,16 @@ export function calculationDetailSteps(calculation, pack) {
     if (p.statistics) formulas.push(`Statistics: ${p.statistics.join(', ')} for ${(p.columns || []).join(', ')}${p.unit ? ` [${p.unit}]` : ''}; count is nonmissing count.`);
     if (p.aggregations) for (const [column, op] of Object.entries(p.aggregations)) formulas.push(`${op}(${column})`);
     if (p.date_column && p.years?.length) formulas.push(`Calendar scope: ${p.years.join(', ')}, by ${p.grain}, using ${p.date_column}.`);
+    if (p.category_column) formulas.push(`Calendar series by ${p.category_column}. Missing categories are kept separately.`);
     if (p.group_by?.length) formulas.push(`Grouped by ${p.group_by.join(', ')}.`);
     if (p.metric) formulas.push(`${p.metric.name}: ${p.metric.aggregation}(${expression(p.metric.expression) || 'rows'})${p.metric.unit ? ` [${p.metric.unit}]` : ''}`);
     if (p.comparison || p.value_column) formulas.push(predicate(p.comparison || p));
     if (p.measurement) formulas.push(`${p.measurement.name}: mean(${expression(p.measurement.expression)}) within ${p.entity_key}, then mean of contributing entity means with equal entity weight.`);
     const audit = table?.result?.entity_audit || table?.result?.comparison_audit;
     const exclusions = [];
+    if (p.category_column && table?.result?.verification?.empty_period_policy) {
+      exclusions.push(table.result.verification.empty_period_policy);
+    }
     if (step.tool === 'entity_rollup') {
       const children = table?.result?.entity_rollup_audit?.children || [];
       for (const value of p.parent_values || []) formulas.push(`${value.label}: ${p.parent_table}.${value.column}, one value per ${p.entity_key}.`);
