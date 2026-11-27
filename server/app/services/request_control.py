@@ -114,6 +114,8 @@ class RequestControl:
             self.check()
             call = {'number': len(self.data['model_calls']) + 1, 'started_ms': self.elapsed()}
             call.update(current_model_metadata.get() or {})
+            if call.get('purpose') == 'schema_repair':
+                call['remaining_budget_ms'] = round(self.remaining() * 1000)
             call['usage'] = {'source': 'unavailable', **dict.fromkeys(TOKEN_FIELDS)}
             self.data['model_calls'].append(call)
             self.data['model_call_count'] = len(self.data['model_calls'])

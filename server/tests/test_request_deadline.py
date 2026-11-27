@@ -153,7 +153,10 @@ class RequestDeadlineTest(unittest.TestCase):
             self.assertEqual(len(calls), 2)
             self.assertIs(calls[0], calls[1])
             self.assertEqual(calls[0].data['model_call_count'], 2)
-            self.assertTrue(all('duration_ms' in call for call in calls[0].data['model_calls']))
+            recorded=calls[0].data['model_calls']
+            self.assertTrue(all('duration_ms' in call for call in recorded))
+            self.assertGreater(recorded[1]['remaining_budget_ms'],0)
+            self.assertLessEqual(recorded[1]['remaining_budget_ms'],60)
             self.assert_context_preserved()
 
     def test_normal_json_and_stream_still_publish(self):
