@@ -196,7 +196,7 @@ export function makeChart(model, type, x, y, ranking, limit = 10, seriesPage = 0
     xLabel = y; yLabel = x;
     traces = [{ ...base, type: 'bar', orientation: 'h', x: rows.map(row => row.value), y: rows.map((_, i) => i),
       text: rows.map(row => percentage ? row.value.toFixed(2) + '%' : formatValue(row.value)), textposition: rows.map(row => row.value === 0 ? 'outside' : 'auto'), cliponaxis: false, outsidetextfont: { color: '#14212B' }, customdata: rows.map(row => escape(row.label)),
-      hovertemplate: percentage ? '%{customdata}<br>%{x:.6f}%<extra></extra>' : model.units?.[y] ? `%{customdata}<br>%{x:,.2f} ${escape(model.units[y])}<extra></extra>` : '%{customdata}<br>%{x:,}<extra></extra>' }];
+      hovertemplate: percentage ? '%{customdata}<br>%{x:.6f}%<extra></extra>' : model.units?.[y] ? `%{customdata}<br>%{x:,} ${escape(model.units[y])}<extra></extra>` : '%{customdata}<br>%{x:,}<extra></extra>' }];
     omitted = model.data.length - model.data.filter(row => present(row[x]) && Number.isFinite(row[y])).length;
     return { traces, details, title, xLabel, yLabel, omitted, rows, type };
   }

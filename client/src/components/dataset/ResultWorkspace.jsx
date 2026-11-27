@@ -24,12 +24,13 @@ export default function ResultWorkspace({ snapshot }) {
   const tables=calculationOutputs(snapshot);
   const [selected,setSelected]=useState(tables[0]?.id);
   const table=tables.find(t=>t.id===selected) || tables[0];
-  const [view,setView]=useState(table?'Table':'Chart');
-  const [opened,setOpened]=useState([]);
   const artifacts=snapshot.artifacts || [];
-  const chartsAllowed=chartControlsAvailable(pack);
-  const activeView=chartsAllowed?view:'Table';
   const charts=pack?.charts?.filter(c=>c.kind==='result') || [];
+  const chartsAllowed=chartControlsAvailable(pack) && (!pack || (table ? charts.some(c=>c.table_id===table.id) : artifacts.length > 0));
+  const startsOnChart=!table || (chartsAllowed && pack?.presentation?.preferred_view==='Chart');
+  const [view,setView]=useState(startsOnChart?'Chart':'Table');
+  const [opened,setOpened]=useState(startsOnChart && table ? [table.id] : []);
+  const activeView=chartsAllowed?view:'Table';
   const comparison=table?.result.comparison_audit;
   const entity=table?.result.entity_audit;
   return <section className="result-workspace" aria-label="Analysis result">

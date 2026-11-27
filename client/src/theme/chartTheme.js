@@ -12,21 +12,7 @@ export function readChartPalette(root = document.documentElement) {
   };
 }
 
-const legacy = ['#007d73', '#14212b', '#637f8d', '#9a613c', '#69865b'];
-const plotlyDefaults = ['#636efa', '#ef553b', '#00cc96', '#ab63fa', '#ffa15a', '#19d3f3', '#ff6692', '#b6e880', '#ff97ff', '#fecb52'];
 const defaultText = new Set(['#14212b', '#52616a', '#000', '#000000', 'black', '#fff', '#ffffff', 'white']);
-const statusRoles = new Map([
-  ...['success', 'succeeded', 'complete', 'completed', 'passed', 'valid', 'delivered', 'paid', 'approved'].map(s => [s, 'success']),
-  ...['failed', 'failure', 'error', 'invalid', 'canceled', 'cancelled', 'rejected', 'unavailable'].map(s => [s, 'error']),
-  ...['warning', 'incomplete', 'pending', 'clarification', 'needsclarification', 'unpaid', 'late'].map(s => [s, 'warning']),
-  ...['running', 'processing', 'created', 'shipped', 'invoiced', 'connecting', 'classifying'].map(s => [s, 'active']),
-]);
-const statusRole = value => typeof value === 'string' ? statusRoles.get(value.toLowerCase().replace(/[\s_-]/g, '')) : undefined;
-const knownColor = color => {
-  if (typeof color !== 'string') return -1;
-  const c = color.toLowerCase();
-  return legacy.includes(c) ? legacy.indexOf(c) : plotlyDefaults.indexOf(c);
-};
 const textColor = (color, palette) => !color || defaultText.has(String(color).toLowerCase()) ? palette.text : color;
 function onTraceColor(color) {
   const hex = typeof color === 'string' ? color.replace(/^#/, '') : '';
@@ -51,14 +37,10 @@ function isCorrelation(trace, layout) {
 export function applyPlotTheme(figure, palette, { managed = false, revision, sourceLayout } = {}) {
   const data = structuredClone(figure.data), layout = structuredClone(figure.layout || {});
   const recolor = (color, index) => {
-    if (managed || color == null) return palette.series[index % palette.series.length];
-    const old = knownColor(color);
-    return old < 0 ? color : palette.series[old % palette.series.length];
+    return managed || color == null ? palette.series[index % palette.series.length] : color;
   };
   data.forEach((trace, i) => {
     const kind = trace.type || 'scatter';
-    const role = statusRole(trace.meta?.status ?? trace.name);
-    const semanticColor = role && palette.status?.[role];
     trace.hoverlabel = { ...trace.hoverlabel, bgcolor: palette.hover, bordercolor: palette.axis,
       font: { ...trace.hoverlabel?.font, color: palette.hoverText } };
     if (isCorrelation(trace, sourceLayout || layout)) {
@@ -70,7 +52,7 @@ export function applyPlotTheme(figure, palette, { managed = false, revision, sou
     } else if (kind !== 'heatmap' && kind !== 'contour' && kind !== 'surface' && kind !== 'image') {
       const pointColor = ['scatter', 'scattergl', 'scatter3d', 'scatterpolar', 'bar', 'histogram', 'box', 'violin'].includes(kind) || trace.marker?.color != null;
       if (pointColor && !Array.isArray(trace.marker?.color) && typeof trace.marker?.color !== 'object') {
-        trace.marker = { ...trace.marker, color: semanticColor || recolor(trace.marker?.color ?? trace.line?.color, i) };
+        trace.marker = { ...trace.marker, color: recolor(trace.marker?.color ?? trace.line?.color, i) };
       }
       if (Array.isArray(trace.marker?.color) && trace.marker.color.every(c => typeof c === 'string')) {
         trace.marker = { ...trace.marker, color: trace.marker.color.map((c, n) => recolor(c, n)) };
@@ -79,20 +61,14 @@ export function applyPlotTheme(figure, palette, { managed = false, revision, sou
         trace.marker = { ...trace.marker,
           colors: trace.marker?.colors?.map((c, n) => recolor(c, n)) || palette.series };
       }
-      const categories = ['pie', 'funnelarea', 'sunburst', 'treemap', 'icicle'].includes(kind) ? trace.labels
-        : kind === 'bar' ? (trace.customdata || (trace.orientation === 'h' ? trace.y : trace.x)) : null;
-      if (Array.isArray(categories) && categories.length && categories.every(c => statusRole(c))) {
-        const colors = categories.map(c => palette.status?.[statusRole(c)]);
-        if (colors.every(Boolean)) trace.marker = { ...trace.marker, [kind === 'bar' ? 'color' : 'colors']: colors };
-      }
       if (trace.line || ['scatter', 'scattergl', 'box', 'violin'].includes(kind)) {
-        trace.line = { ...trace.line, color: semanticColor || recolor(trace.line?.color, i) };
+        trace.line = { ...trace.line, color: recolor(trace.line?.color, i) };
       }
       if (['scatter', 'scattergl'].includes(kind) && (managed || data.length > 1)) {
-        trace.marker = { ...trace.marker, symbol: trace.marker?.symbol || ({ success: 'circle', error: 'x', warning: 'diamond', active: 'square' }[role]) || ['circle', 'square', 'diamond', 'triangle-up', 'cross', 'x'][i % 6] };
-        trace.line = { ...trace.line, dash: trace.line?.dash || ({ success: 'solid', error: 'dash', warning: 'dot', active: 'dashdot' }[role]) || ['solid', 'dash', 'dot', 'dashdot'][i % 4] };
+        trace.marker = { ...trace.marker, symbol: trace.marker?.symbol || ['circle', 'square', 'diamond', 'triangle-up', 'cross', 'x'][i % 6] };
+        trace.line = { ...trace.line, dash: trace.line?.dash || ['solid', 'dash', 'dot', 'dashdot'][i % 4] };
       }
-      if (trace.fillcolor === '#E1F1EE' || trace.fillcolor === '#e1f1ee') trace.fillcolor = palette.fill;
+      if (managed && (trace.fillcolor === '#E1F1EE' || trace.fillcolor === '#e1f1ee')) trace.fillcolor = palette.fill;
     }
     if (trace.outsidetextfont) trace.outsidetextfont = { ...trace.outsidetextfont, color: palette.text };
     if (kind === 'bar' || kind === 'pie') {

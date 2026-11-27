@@ -325,7 +325,7 @@ def finalize(raw,question,project_id,package_id,contract=None,*,request_requirem
     explicit_chart=preference=='required'
     charts_enabled=preference!='disabled'
     presentation=(raw.get('analysis_plan') or {}).get('presentation') or {}
-    table_requested=bool(presentation.get('table_requested') or presentation.get('table_in_chat'))
+    table_requested=bool(presentation.get('table_requested'))
     charts=outputs['charts']
     charts[:]=[c for c in charts if charts_enabled and any(t['id']==c.get('table_id') and (explicit_chart or not summary_table(t)) for t in tables)]
     for table in tables:
@@ -348,7 +348,7 @@ def finalize(raw,question,project_id,package_id,contract=None,*,request_requirem
              'charts':charts,'facts':[_facts(t) for t in tables]+[{'kind':'statistics','statistics':o['result']['statistics']} for o in completed_observations],
              'interpretation':[], 'provenance':raw.get('calculation') or {'steps':[]},
              'chart_scope':(contract or {}).get('chart_scope',{})}
-    package['presentation']=disposition(tables,charts,table_requested=table_requested)
+    package['presentation']=disposition(tables,charts,table_requested=table_requested,table_in_chat=bool(presentation.get('table_in_chat')))
     if len(json.dumps(package,allow_nan=False).encode())+len(json.dumps(tables[0]['result']).encode() if tables else b'')>7*1024*1024:
         package.update(status='incomplete',tables=[],charts=[],incomplete_reasons=reasons+['Result exceeds the saved analysis size limit; it was not silently truncated.'])
         tables=[];reasons=package['incomplete_reasons'];status='incomplete';raw.pop('results',None)

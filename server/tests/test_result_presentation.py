@@ -32,6 +32,22 @@ class ResultPresentation(unittest.TestCase):
         month={'id':'month','kind':'calendar_aggregate','parameters':{'date_column':'day','years':[2021],'grain':'month','metric':{'name':'Sales','aggregation':'sum','expression':{'column':'value'}}}}
         r=self.publish([month],pd.DataFrame({'day':['2021-01-01'],'value':[12]}))
         self.assertEqual(len(r['results']['data']),12);self.assertTrue(r['analysis_package']['charts']);self.assertTrue(r['analysis_package']['presentation']['has_detail'])
+    def test_compact_comparison_labels_and_chart_led_override(self):
+        comparison={'id':'check','kind':'comparison_summary','parameters':{
+            'column':'measure','value_column':'threshold','operator':'<=','count_label':'Readings'}}
+        frame=pd.DataFrame({'measure':[1.,2.,float('nan')],'threshold':[1.,1.,1.]})
+        result=self.publish([comparison],frame)
+        self.assertTrue(result['scalar_answer'])
+        self.assertIn('**1 of 2** comparable Readings matched',result['content'])
+        self.assertIn('Missing Actual Value',result['results']['columns'])
+        self.assertNotIn('Open result',result['content'])
+        comparison['parameters']['group_by']=['site']
+        frame['site']=['A','A','B']
+        self.assertEqual(self.publish([comparison],frame)['analysis_package']['presentation']['preferred_view'],'Chart')
+        explicit=self.publish([comparison],frame,{'table_in_chat':True})
+        self.assertEqual(explicit['analysis_package']['presentation']['preferred_view'],'Table')
+        self.assertIn('Percentage (%)',explicit['content'])
+
     def test_explicit_chart_requirement_is_not_dropped_for_scalar(self):
         r=self.publish(self.counts()[:1],pd.DataFrame({'id':[1],'paid':[1]}),chart=True)
         self.assertEqual(r['analysis_status'],'incomplete');self.assertIn('requested chart',r['content'])

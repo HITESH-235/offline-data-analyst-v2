@@ -53,7 +53,7 @@ export default function ResultTable({ result }) {
                   const raw = row[column];
                   const category = result.calendar_chart?.category === column;
                   const categoryLabel = category ? raw === null ? 'Missing category' : raw === '' ? 'Empty category' : null : null;
-                  const value = categoryLabel ?? (result.units?.[column] === '%' && typeof raw === 'number' ? raw.toFixed(6) : result.analysis_kind === 'correlation' && typeof raw === 'number' ? raw.toFixed(4) : result.units?.[column] === 'BRL' && typeof raw === 'number' ? raw.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}) : displayValue(raw));
+                  const value = categoryLabel ?? (result.units?.[column] === '%' && typeof raw === 'number' ? raw.toFixed(6) : result.analysis_kind === 'correlation' && typeof raw === 'number' ? raw.toFixed(4) : displayValue(raw));
                   return <td key={column} className={numericColumns.includes(column) ? "numeric" : undefined} title={categoryLabel ?? displayValue(raw)}>{value}</td>;
                 })}
               </tr>

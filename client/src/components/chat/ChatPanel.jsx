@@ -143,7 +143,7 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
               (step) => step.status === "succeeded" && (step.tool !== "run_code" || result?.analysis_kind === 'correlation')
             );
 
-            const narrativeStatistics = resultStep?.tool === "statistics" && resultStep?.parameters?.return_table !== true;
+            const narrativeStatistics = !analysisPackage && resultStep?.tool === "statistics" && resultStep?.parameters?.return_table !== true;
             const hasResult = !narrativeStatistics && Array.isArray(result?.data) && result?.columns?.length > 0;
             const artifacts = msg.artifacts ?? meta.artifacts ?? [];
             const sourceStep = artifacts.length ? calculation?.steps?.findLast(step => step.status === 'succeeded') : resultStep;

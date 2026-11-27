@@ -112,7 +112,10 @@ function ChartExplorer({ result, snapshot, active, model }) {
     rankingCache.current={data:model.data,x,y,rows};
     return rows;
   }, [model.data,type,x,y,active]);
-  const chart = useMemo(() => makeChart(model, type, x, y, ranking, limit, seriesPage), [model, type, x, y, ranking, limit, seriesPage]);
+  const barLimits = [5,10,20].filter(n => n <= ranking.length);
+  if (ranking.length && !barLimits.includes(ranking.length)) barLimits.push(ranking.length);
+  const chartLimit = barLimits.includes(limit) ? limit : Math.min(limit, ranking.length);
+  const chart = useMemo(() => makeChart(model, type, x, y, ranking, chartLimit, seriesPage), [model, type, x, y, ranking, chartLimit, seriesPage]);
   const pairs = model.choices[type] || [];
   const xs = [...new Set(pairs.map(pair => pair.x))];
   const ys = [...new Set(pairs.filter(pair => !x || pair.x === x).map(pair => pair.y))];
@@ -135,7 +138,7 @@ function ChartExplorer({ result, snapshot, active, model }) {
       {!['heatmap','histogram'].includes(type) && <label>{type === 'scatter' ? 'Y measure' : 'Numeric measure'}<select className="input-text" title={y || "Choose a field"} value={y} onChange={event => setFields({ x, y: event.target.value })}>
         <option value="">Choose a field</option>{ys.map(value => <option key={value}>{value}</option>)}
       </select></label>}
-      {type === 'bar' && <label>Show<select className="input-text" value={limit} onChange={event => setLimit(Number(event.target.value))}>{[5,10,20].map(n => <option key={n} value={n}>Top {n}</option>)}</select></label>}
+      {type === 'bar' && barLimits.length > 1 && <label>Show<select className="input-text" value={chartLimit} onChange={event => setLimit(Number(event.target.value))}>{barLimits.map(n => <option key={n} value={n}>{n === ranking.length && n < 20 ? `All ${n}` : `Top ${n}`}</option>)}</select></label>}
       {seriesCount > CALENDAR_SERIES_PAGE_SIZE && <label>Category series
         <select className="input-text" value={seriesPage} onChange={event => setSeriesPage(Number(event.target.value))}>
           {Array.from({ length: Math.ceil(seriesCount / CALENDAR_SERIES_PAGE_SIZE) }, (_, page) => {

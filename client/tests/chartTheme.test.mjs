@@ -54,10 +54,10 @@ test('non-correlation numeric color arrays/scales remain data',()=>{
   const r=applyPlotTheme(f,palette('dark'));
   assert.deepEqual(r.data[0].marker.color,[10,20]);assert.equal(r.data[0].marker.colorscale,'Viridis');assert.equal(r.data[0].marker.cmin,10);
 });
-test('default Plotly palettes migrate, custom colors remain, and donut data survives',()=>{
+test('explicit series colors and donut values survive theme changes',()=>{
   const f={data:[{type:'scatter',x:[1],y:[2],line:{color:'#636efa'}},{type:'scatter',x:[1],y:[3],line:{color:'red'}},{type:'pie',labels:['A','B'],values:[20,80],hole:.5}],layout:{}};
   const r=applyPlotTheme(f,palette('dark'));
-  assert.equal(r.data[0].line.color,palette('dark').series[0]);assert.equal(r.data[1].line.color,'red');assert.equal(r.data[1].marker.color,'red');
+  assert.equal(r.data[0].line.color,'#636efa');assert.equal(r.data[1].line.color,'red');assert.equal(r.data[1].marker.color,'red');
   assert.equal(r.data[2].hole,.5);assert.deepEqual(r.data[2].values,[20,80]);assert.equal(r.data[2].marker.color,undefined);
 });
 test('values inside bars remain readable against the actual themed fill',()=>{
@@ -66,15 +66,15 @@ test('values inside bars remain readable against the actual themed fill',()=>{
     assert.ok(contrast(r.data[0].insidetextfont.color,r.data[0].marker.color)>=4.5);
   }
 });
-test('status colors follow labels rather than trace order in both themes',()=>{
+test('ordinary category text does not assign semantic colors',()=>{
   const names=['Failed','Completed','Pending','Running'];
   const f={data:names.map(name=>({type:'scatter',name,mode:'lines+markers',x:[1,2],y:[1,3],line:{color:'#636efa'}})),layout:{}};
   for(const mode of ['light','dark']) {
     const p=palette(mode),r=applyPlotTheme(f,p,{managed:true});
-    assert.deepEqual(r.data.map(t=>t.line.color),[p.status.error,p.status.success,p.status.warning,p.status.active]);
+    assert.deepEqual(r.data.map(t=>t.line.color),p.series.slice(0,4));
     assert.equal(new Set(r.data.map(t=>t.marker.symbol)).size,4);
     const pie=applyPlotTheme({data:[{type:'pie',labels:['Completed','Failed','Pending'],values:[3,2,1],marker:{colors:['#00cc96','#ef553b','#ffa15a']}}],layout:{}},p);
-    assert.deepEqual(pie.data[0].marker.colors,[p.status.success,p.status.error,p.status.warning]);
+    assert.deepEqual(pie.data[0].marker.colors,['#00cc96','#ef553b','#ffa15a']);
     assert.deepEqual(pie.data[0].values,[3,2,1]);
   }
 });
