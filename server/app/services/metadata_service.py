@@ -329,27 +329,15 @@ class MetadataService:
                     filepath = os.path.join(datasets_dir, filename)
                     try:
                         import sqlite3
-                        conn = sqlite3.connect(filepath)
-                        cur = conn.cursor()
-                        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';")
-                        tbls = [r[0] for r in cur.fetchall()]
-                        for tbl in tbls:
-                            try:
-                                cur.execute(f"PRAGMA foreign_key_list(\"{tbl}\")")
-                                fk_rows = cur.fetchall()
-                                for fk in fk_rows:
-                                    target_tbl = fk[2]
-                                    from_col = fk[3]
-                                    to_col = fk[4]
-                                    relationships.append({
-                                        "from_table": f"{filename}::{tbl}",
-                                        "from_column": from_col,
-                                        "to_table": f"{filename}::{target_tbl}",
-                                        "to_column": to_col
-                                    })
-                            except Exception:
-                                pass
-                        conn.close()
+                        from contextlib import closing
+                        from pathlib import Path
+                        from app.analysis.relationships import discover
+
+                        with closing(sqlite3.connect(Path(filepath).resolve().as_uri() + '?mode=ro', uri=True)) as conn:
+                            conn.execute('BEGIN')
+                            tables = {f'{filename}::{name}': name for (name,) in conn.execute(
+                                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+                            relationships.extend(discover(conn, tables))
                     except Exception as err:
                         logger.warning(f"Error scanning FKs for '{filename}': {err}")
 

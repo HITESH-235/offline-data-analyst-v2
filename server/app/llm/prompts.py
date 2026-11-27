@@ -13,7 +13,7 @@ Never substitute a different calculation or chart. State unsupported/incomplete 
 
 TABLE_SELECTOR_SYSTEM_PROMPT = """You select sources for an offline data analyst.
 Select the minimal concrete catalog table/file IDs needed by the resolved request. Whole-database IDs are not analysis sources. Columns must exist in the supplied catalog, and each join must match a declared relationship in the same database. Never invent a table, key, relationship or currency. Do not repeat a join already applied to the input.
-Return JSON only, with tables_needed (a nonempty list of exact catalog IDs), join_keys (objects with from_table/from_column/to_table/to_column copied from declared relationships), and reasoning. If the source or business meaning cannot be resolved, return clarification instead of guessing a selection.
+Return JSON only, with tables_needed (a nonempty list of exact catalog IDs), join_keys (objects with from_table/from_column/to_table/to_column, including all ordered column pairs from each selected relationship), and reasoning. If the source or business meaning cannot be resolved, return clarification instead of guessing a selection.
 """ + SEMANTIC_RULES
 
 _SCHEMAS = {name: model.model_json_schema() for name, model in REGISTRY.items() if name != 'monthly_revenue'}

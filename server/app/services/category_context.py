@@ -78,10 +78,11 @@ def observed_category_context(profile, catalog):
     info = catalog.get('tables', {}).get(selected, {})
     documented = info.get('documented_semantics') or profile.get('documented_semantics') or {}
     excluded = set(documented.get('sensitive_columns') or []) | set(documented.get('identifier_columns') or [])
+    from app.analysis.relationships import pairs
     for edge in catalog.get('relationships', []):
-        for side in ('from', 'to'):
+        for index, side in enumerate(('from', 'to')):
             if edge.get(side+'_table') == selected:
-                excluded.add(edge.get(side+'_column'))
+                excluded.update(pair[index] for pair in pairs(edge))
 
     entries = {}
     heading = ('Observed non-null values (default source only; complete or sample). '

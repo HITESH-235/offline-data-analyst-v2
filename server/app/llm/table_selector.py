@@ -38,9 +38,11 @@ class TableSelector:
         documentation={name:info['documented_semantics'] for name,info in tables_meta.items() if info.get('documented_semantics')}
         compact_catalog_desc += '\nExplicit dataset documentation: '+json.dumps(documentation)
 
+        from app.analysis.relationships import pairs
         rel_lines = []
         for rel in relationships:
-            rel_lines.append(f"- {rel['from_table']}.{rel['from_column']} -> {rel['to_table']}.{rel['to_column']}")
+            fields = ', '.join(f'{left} → {right}' for left, right in pairs(rel))
+            rel_lines.append(f"- {rel['from_table']} → {rel['to_table']} ({fields})")
         relationships_desc = "\n".join(rel_lines) if rel_lines else "None"
 
         user_prompt = (
@@ -104,7 +106,9 @@ class TableSelector:
             if len(candidates)!=1:
                 raise ValueError(f'Cannot resolve table {name!r} unambiguously in database {scope!r}. Use its full catalog ID.')
             mapping[name]=candidates[0]
-        result['tables_needed']=list(dict.fromkeys(mapping.values()))
+        if len(set(mapping.values())) != len(names):
+            raise ValueError('Source tables must resolve to distinct catalog IDs.')
+        result['tables_needed']=list(mapping.values())
         keys=result.get('join_keys',[])
         if not isinstance(keys,list):raise ValueError('join_keys must be a list.')
         for key in keys:

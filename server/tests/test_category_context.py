@@ -37,7 +37,7 @@ class CategoryContextTest(unittest.TestCase):
         self.assertEqual(cached['categorical_summary']['grade']['top_frequent_values'][0]['value'],'2')
 
     def test_prompt_uses_selected_profile_without_rows_or_sensitive_domains(self):
-        columns=['phase','opaque','flag','contact_info','ref','notes','location','freeform','label']
+        columns=['phase','opaque','flag','contact_info','ref','segment','notes','location','freeform','label']
         vals={k:['shown','hidden'] for k in columns}
         vals.update(phase=['ready','paused','retired','manual','limited','standby','training','planned'],
                     opaque=['K','Z'],flag=[True,False],contact_info=['Avery'],
@@ -49,7 +49,8 @@ class CategoryContextTest(unittest.TestCase):
         source=profile['dataset_id']
         catalog={'tables':{source:{'columns':columns,'documented_semantics':{'sensitive_columns':['contact_info']}},
                            'unrelated.csv':{'columns':['phase'],'categorical_summary':{'phase':{'observed_values':['UNRELATED']}}}},
-                 'relationships':[{'from_table':source,'from_column':'ref','to_table':'data.sqlite::x','to_column':'ref'}]}
+                 'relationships':[{'from_table':source,'to_table':'data.sqlite::x','column_pairs':[
+                    {'from_column':'ref','to_column':'ref'},{'from_column':'segment','to_column':'zone'}]}]}
         supplied={'intent':'SIMPLE','context_action':'clarify','clarification':'Which value represents active?'}
         with patch.object(MetadataService,'get_catalog_index',return_value=catalog), \
              patch('app.llm.client.OllamaClient.call_model',return_value=json.dumps(supplied)) as model:
@@ -61,7 +62,7 @@ class CategoryContextTest(unittest.TestCase):
         self.assertLessEqual(len(evidence.encode()),PROMPT_CATEGORY_BYTES)
         self.assertEqual(set(domains(evidence)),{'phase','opaque','flag'})
         self.assertEqual(domains(evidence)['phase'],{'coverage':'sample','values':vals['phase'][:6]})
-        for excluded in ('UNRELATED','Avery','North Oak','longer piece','"notes":{','"ref":{'):
+        for excluded in ('UNRELATED','Avery','North Oak','longer piece','"notes":{','"ref":{','"segment":{'):
             self.assertNotIn(excluded,evidence)
         self.assertIn('Clarify opaque codes',evidence)
 
