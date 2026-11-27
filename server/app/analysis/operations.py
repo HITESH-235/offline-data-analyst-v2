@@ -136,10 +136,16 @@ class JoinKey(Typed):
     from_column:str
     to_table:str
     to_column:str
+class JoinPopulation(Typed):
+    grain_table:str=Field(min_length=1)
+    mode:Literal['retain','matched_only']
+
+
 class Source(Typed):
     tables:list[str]=Field(min_length=1)
     join_keys:list[JoinKey]=optional_default(list)
     database:str|None=None
+    population:JoinPopulation|None=None
 class Metric(Typed):
     name:str
     aggregation:Literal['sum','count']
@@ -385,10 +391,16 @@ def output_contract(plan):
     """Canonical operation inputs, not a second model-written output definition."""
     from app.services.output_identity import index_outputs
     index_outputs(plan['outputs'])
-    return {'outputs':[{'id':out['id'],'kind':out['kind'],'parameters':validate(out['kind'],out['parameters']),
-              'source_tables':(out.get('source') or plan['source'])['tables'],
-              'join_keys':(out.get('source') or plan['source']).get('join_keys',[])} for out in plan['outputs']],
-            'chart_scope':copy.deepcopy(plan.get('chart_scope') or {})}
+    specs = []
+    for output in plan['outputs']:
+        source = output.get('source') or plan['source']
+        spec = {'id':output['id'], 'kind':output['kind'],
+                'parameters':validate(output['kind'],output['parameters']),
+                'source_tables':source['tables'], 'join_keys':source.get('join_keys',[])}
+        if source.get('population'):
+            spec['join_population'] = source['population']
+        specs.append(spec)
+    return {'outputs':specs, 'chart_scope':copy.deepcopy(plan.get('chart_scope') or {})}
 
 
 def formula_identity(node):
@@ -454,7 +466,7 @@ def covers_constraints(kind, parameters, spec):
     return True
 
 def result_digest(result):
-    payload={k:result.get(k) for k in ('columns','data','row_count','units','analysis_context','measure_provenance','result_scope','source_observation_count','comparison_audit','correlation','statistics','group_populations','visualization_blueprint','entity_audit','entity_rollup_audit','ranking_source_version') if k in result}
+    payload={k:result.get(k) for k in ('columns','data','row_count','units','analysis_context','measure_provenance','result_scope','source_observation_count','comparison_audit','correlation','statistics','group_populations','visualization_blueprint','entity_audit','entity_rollup_audit','ranking_source_version','join_evidence') if k in result}
     if 'category' in (result.get('calendar_chart') or {}):
         payload.update(calendar_chart=result['calendar_chart'],verification=result.get('verification'))
     return hashlib.sha256(json.dumps(payload,sort_keys=True,allow_nan=False).encode()).hexdigest()
@@ -473,21 +485,42 @@ def matches(kind,p,result):
     except (ValueError,TypeError):return False
 
 def execute(kind,p,frame):
+    from app.analysis.joined_aggregation import JoinedSnapshot
+    from app.services.request_control import phase
+
     p=validate(kind,p)
+    join_evidence = None
+    if kind=='calendar_aggregate' and not isinstance(frame, JoinedSnapshot):
+        source=p.get('source') or {}
+        if len(source.get('tables',[]))>1 or source.get('join_keys') or source.get('population'):
+            raise ValueError('A joined calendar plan requires a verified join snapshot.')
+    if isinstance(frame, JoinedSnapshot):
+        with phase('join_population_proof'):
+            join_evidence = frame.prove(kind, p)
+        keys = [key for columns in frame.row_keys.values() for key in columns]
+        frame = frame.frame.drop(columns=keys)
+        frame.attrs.pop('joined_source', None)
+    elif any(getattr(frame, 'attrs', {}).get(key) for key in ('joined_source','joined_aggregation')):
+        raise ValueError('Joined calculation requires its verified snapshot and population proof.')
     if kind=='entity_rollup':
         from app.analysis.entity_rollup import calculate
-        return stamp(kind,p,calculate(frame,p))
-    if kind=='entity_comparison':
+        result=calculate(frame,p)
+    elif kind=='entity_comparison':
         from app.analysis.entity_comparison import calculate
-        return stamp(kind,p,calculate(frame,p))
-    if kind=='calendar_aggregate':
+        result=calculate(frame,p)
+    elif kind=='calendar_aggregate':
         from app.analysis.calendar import calculate
-        return stamp(kind,p,calculate(frame,p))
-    from app.analysis_engine import AnalysisEngine
-    plan={kind:p}
-    if kind=='correlation':plan={'correlation':True,'correlation_columns':p.get('columns'),'correlation_method':p.get('method','pearson')}
-    elif kind=='filtering':plan={'filters':p.get('filters',[])}
-    return stamp(kind,p,AnalysisEngine.execute_plan(None,'prepared',plan,dataframe=frame,validate_tool_arguments=True))
+        result=calculate(frame,p)
+    else:
+        from app.analysis_engine import AnalysisEngine
+        plan={kind:p}
+        if kind=='correlation':plan={'correlation':True,'correlation_columns':p.get('columns'),'correlation_method':p.get('method','pearson')}
+        elif kind=='filtering':plan={'filters':p.get('filters',[])}
+        result=AnalysisEngine.execute_plan(None,'prepared',plan,dataframe=frame,validate_tool_arguments=True)
+    if join_evidence is not None:
+        result['join_evidence']=join_evidence
+    return stamp(kind,p,result)
+
 
 class PlannedOutput(Typed):
     id:str=Field(min_length=1)
@@ -616,7 +649,7 @@ def canonical_planner_requirements(value):
                 transforms=[t for t in p.get('transforms',[]) if t['column']==source]
                 if m.get('divide_by') is not None and not any(t['divide_by']==m['divide_by'] for t in transforms):raise ContractError(path+'.measures.divide_by','typed conversion differs')
                 if m.get('unit') and not any(t.get('unit')==m['unit'] for t in transforms):raise ContractError(path+'.measures.unit','typed unit differs')
-        spec={k:copy.deepcopy(raw[k]) for k in ('id','kind','source_tables','join_keys','columns') if raw.get(k) is not None}
+        spec={k:copy.deepcopy(raw[k]) for k in ('id','kind','source_tables','join_keys','join_population','columns') if raw.get(k) is not None}
         spec['parameters']=p;specs.append(spec)
     result={'outputs':specs}
     if value.get('chart_scope') is not None:result['chart_scope']=value['chart_scope']
@@ -656,7 +689,9 @@ def validate_plan(value,history=None):
                     raise ContractError(f'$.analysis_plan.outputs[{i}].source','grouped calendar aggregation requires one source table without joins')
                 if nested:
                     from app.services.planned_analysis import join_identity
-                    if set(nested['tables'])!=set(owner['tables']) or join_identity(nested.get('join_keys',[]))!=join_identity(owner.get('join_keys',[])):
+                    if (set(nested['tables'])!=set(owner['tables'])
+                            or join_identity(nested.get('join_keys',[]))!=join_identity(owner.get('join_keys',[]))
+                            or nested.get('population')!=owner.get('population')):
                         raise ContractError(f'$.analysis_plan.outputs[{i}].parameters.source','conflicts with the operation source')
                 params.pop('output',None)  # Presentation is owned by chart_scope and metric.name.
 
@@ -721,9 +756,9 @@ def planner_instructions(*, can_inherit=True):
         + ",analysis_plan?:Plan,clarification?:string,unsupported_reason?:string" + history_fields + "}\n"
         + context_rules + "\n"
         + """For ambiguity set context_action=clarify. For unsupported work return unsupported_reason alone with intent and context_action. Supported SIMPLE needs analysis_plan. COMPLEX may supply request_requirements={outputs:[{id,kind,parameters,source_tables?:[table],join_keys?:[join]}],chart_scope?:chart_scope} to verify custom Python. Never use COMPLEX for unverifiable work. Omit request_requirements, completion_contract, resolved_analysis and resolved_query for SIMPLE.
-Plan={"source":{"tables":[exact_catalog_id],"join_keys"?:[Join]},"outputs":[{kind:Kind,parameters:Params,source?:Source}],chart_scope:{preference:required|automatic|disabled,top_n?:5|10|20},presentation?:{table_in_chat:bool,table_requested:bool}}.
+Plan={"source":{"tables":[exact_catalog_id],"join_keys"?:[Join],"population"?:{grain_table:table,mode:retain|matched_only}},"outputs":[{kind:Kind,parameters:Params,source?:Source}],chart_scope:{preference:required|automatic|disabled,top_n?:5|10|20},presentation?:{table_in_chat:bool,table_requested:bool}}.
 Set chart_scope.preference: disabled if the user says no chart, required if they ask for one, automatic if silent. Table requests do not change chart preference.
-Set analysis_plan.source even for the default. Join={from_table,from_column,to_table,to_column}. Use exact catalog IDs, columns and declared same-database joins. Standalone uses Default source unless the request selects another. Use output.source only for overrides. Clarify ambiguous sources.
+Set analysis_plan.source even for the default. Join={from_table,from_column,to_table,to_column}. Use exact catalog IDs and declared same-database joins. Include every column pair of one foreign key per edge. Use source.population for an explicit counting grain; use matched_only only when requested. Standalone uses Default source unless the request selects another. Use output.source only for overrides. Clarify ambiguous sources.
 In ordinary joined aggregation use catalog_id.column for ambiguous inputs. Inner joins must preserve contributing rows and cannot retain unmatched rows. Use a supported entity operation when needed; otherwise explain the limitation. Separate outputs may use different populations.
 User or documented definitions alone establish formulas, units, conversions and grain. Ambiguous business definitions clarify before calculation. Currency is not implied by column names. Preserve requested measures, population, grouping, weighting and order. Omit unrequested filters. Table limit and chart top_n are independent. Unsupported plotted fields/population/composition must stop, never substitute a chart.
 Omit unused fields. outputs contains only objects. Close it before chart_scope or presentation. Formula F={column}|{value:number}|{op:add|subtract|multiply,args:[F,...]}; subtract has two args. Predicate P={column,operator:==|!=|>|<|>=|<=|contains|in,value?:literal,value_column?:column,value_type?:date|number|string|boolean,date_part?:date}; exactly one operand. Calendar comparisons use value_column,value_type=date,date_part=date. Missing values are excluded and audited.
@@ -767,6 +802,7 @@ class OutputRequirement(Typed):
     columns:list[str]|None=Field(default=None,description="Required RESULT column names, not raw input columns. Omit or use null if typed parameters fully specify the output.")
     source_tables:list[str]|None=None
     join_keys:list[JoinKey]|None=None
+    join_population:JoinPopulation|None=None
     group_by:list[str]|None=None
     filters:list[Predicate]|None=None
     measures:list[MeasureRequirement]|None=None
@@ -884,7 +920,7 @@ def repair_invariants(value):
                 if key in {'chart_scope','output','scope','result_scope'} and val is not None:
                     normalized=ChartScope.model_validate(val).model_dump() if key=='chart_scope' else without_optional_nulls(val)
                     atoms[path+'.'+key]=json.dumps(normalized,sort_keys=True)
-                elif key in {'years','grain','date_column','category_column','compare','divide_by','unit','source_tables','tables','limit','join_keys','group_by','sort_by','ascending','population_table','observations_table','entity_key','observation_key','weighting','group_aggregation','aggregation','id','column','operation','label','left','right','choice','invalid_field'}:
+                elif key in {'years','grain','date_column','category_column','compare','divide_by','unit','source_tables','tables','limit','join_keys','group_by','sort_by','ascending','population_table','observations_table','entity_key','observation_key','weighting','group_aggregation','aggregation','id','column','operation','label','left','right','grain_table','mode','choice','invalid_field'}:
                     if val is not None:atoms[path+'.'+key]=json.dumps(val,sort_keys=True)
                 elif key=='aggregations' and isinstance(val,dict):
                     for col,op in val.items():

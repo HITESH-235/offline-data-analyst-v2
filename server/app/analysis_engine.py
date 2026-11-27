@@ -88,17 +88,25 @@ class AnalysisEngine:
         Loads the dataset and runs the requested operations in order:
         filters → statistics/correlation → aggregation → visualization blueprint
         """
+        if dataframe is not None and (not isinstance(dataframe,pd.DataFrame) or
+                                      any(dataframe.attrs.get(key) for key in ('joined_source','joined_aggregation'))):
+            raise ValueError('Joined frames require verified execution through the typed join coordinator.')
         allowed={'aggregation','filters','statistics','correlation','correlation_columns','correlation_method','comparison_summary','monthly_revenue','calendar_aggregate','visualization'}
         if not isinstance(plan,dict) or not plan or set(plan)-allowed:
             raise ValueError('Unsupported analysis plan fields; use a complete typed operation.')
         if 'calendar_aggregate' in plan:
             if set(plan)!={'calendar_aggregate'}:raise ValueError('calendar_aggregate must be a complete calculation.')
+            parameters=plan['calendar_aggregate']
+            nested=parameters.get('source') if isinstance(parameters,dict) else None
+            if nested is not None and (not isinstance(nested,dict) or nested.get('tables')!=[dataset_id]
+                                       or nested.get('join_keys') or nested.get('population')):
+                raise ValueError('Direct calendar execution accepts only the selected concrete source. Use a validated typed join.')
             if dataframe is None:
                 dataset=DatasetManager.get_dataset(db,dataset_id)
                 if not dataset:raise ValueError('Dataset not found.')
                 dataframe=DatasetManager.load_dataset_dataframe(dataset)
             from app.analysis.operations import execute
-            return execute('calendar_aggregate',plan['calendar_aggregate'],dataframe)
+            return execute('calendar_aggregate',parameters,dataframe)
         if dataframe is None:
             db_dataset = DatasetManager.get_dataset(db, dataset_id)
             if not db_dataset:

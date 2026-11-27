@@ -35,7 +35,7 @@ def validate_columns(kind,p,source,catalog):
 def run(plan,db,emit):
     from app.services.ranking_source import is_ranking, source_version
     from app.analysis.aggregate_specification import bind_documented_units
-    from app.analysis.joined_aggregation import JoinedGrainError, bind_columns
+    from app.analysis.joined_aggregation import JoinedGrainError
     from app.services.analysis_package import OutputAccumulator
     outputs=OutputAccumulator();steps=[]
     catalog=MetadataService.get_catalog_index().get('tables',{})
@@ -57,61 +57,64 @@ def run(plan,db,emit):
             except ValueError as error:
                 raise ContractError('$.analysis_plan.source',str(error)) from None
             source={'tables':selection['tables_needed'],'join_keys':selection.get('join_keys',[])}
+            if src.get('population'):
+                if len(source['tables'])<2 or src['population']['grain_table'] not in source['tables']:
+                    raise ContractError('$.analysis_plan.source.population','population must name an exact participating table in a joined source')
+                source['population']=src['population']
             # Persist the resolved plan that actually executed, including exact IDs.
             if out.get('source'):out['source']=copy.deepcopy(source)
             else:plan['source']=copy.deepcopy(source)
             # Qualified source IDs in the contract must match the validated source exactly.
             contract['outputs'][i]['source_tables']=source['tables']
             params=validate(out['kind'],out['parameters'],f'$.analysis_plan.outputs[{i}].parameters')
-            joined_aggregate = out['kind'] == 'aggregation' and len(source['tables']) > 1
-            if not joined_aggregate and out['kind']!='entity_rollup':
+            joined = len(source['tables']) > 1 and out['kind'] not in STAGED_OPERATIONS
+            if joined and out['kind'] not in {'aggregation','calendar_aggregate','comparison_summary'}:
+                raise UnsupportedOperation('This typed operation has no verified joined population contract. Use one source or a supported typed join.')
+            if not joined and out['kind']!='entity_rollup':
                 validate_columns(out['kind'],params,source,catalog)
             if out['kind']=='calendar_aggregate':
                 nested=params.get('source')
-                if nested and (set(nested['tables'])!=set(source['tables']) or join_identity(nested.get('join_keys',[]))!=join_identity(source['join_keys'])):raise ContractError(f'$.analysis_plan.outputs[{i}].parameters.source','conflicts with the validated operation source')
+                if nested and (set(nested['tables'])!=set(source['tables']) or
+                               join_identity(nested.get('join_keys',[]))!=join_identity(source['join_keys']) or
+                               nested.get('population')!=source.get('population')):raise ContractError(f'$.analysis_plan.outputs[{i}].parameters.source','conflicts with the validated operation source')
                 params['source']=source
         emit('running_tool')
         step={'tool':out['kind'],'parameters':params,'status':'failed','output_id':out['id'],**source}
         try:
-            grain_columns = ()
-            if out['kind'] == 'comparison_summary':
-                grain_columns = (params['column'], params['value_column'])
-            elif out['kind'] == 'calendar_aggregate' and params['metric']['aggregation'] == 'sum':
-                from app.analysis.entity_comparison import expression_columns
-                grain_columns = tuple(sorted(expression_columns(params['metric']['expression'])))
             ranked = is_ranking(out['kind'], params)
-            # Capture a fresh input for each ranking so evidence cannot describe
-            # a newer source than a frame reused by a previous output.
-            key=(repr(source),joined_aggregate,grain_columns,i if ranked else None)
+            key=(repr(source), out['kind'] if out['kind'] in STAGED_OPERATIONS else None, i if ranked else None)
             version = source_version(source,catalog) if ranked else None
             with phase('data_loading',out['id']) as load_timing:
-                if out['kind'] in STAGED_OPERATIONS:
-                    key=(out['kind'],key)
-                    if key not in cache:
-                        if out['kind']=='entity_rollup':
-                            from app.analysis.entity_rollup import load_frames
-                            cache[key]=load_frames(source['tables'])
-                        else:
-                            cache[key]={name:DatasetManager.load_dataset_dataframe(DatasetManager.get_dataset(db,name)) for name in source['tables']}
-                elif key not in cache:
-                    if len(source['tables'])==1:
-                        dataset=DatasetManager.get_dataset(db,source['tables'][0]);cache[key]=DatasetManager.load_dataset_dataframe(dataset)
-                    else:cache[key]=DatasetManager.load_joined_dataframe(source['tables'],source['join_keys'],for_aggregation=joined_aggregate,grain_columns=grain_columns)
+                if key not in cache:
+                    if out['kind'] in STAGED_OPERATIONS:
+                        from app.analysis.entity_rollup import load_frames
+                        cache[key]=load_frames(source['tables'], source['join_keys'], unique_parent=True)
+                    elif joined:
+                        import sqlite3
+                        try:
+                            with phase('join_snapshot',out['id']):
+                                cache[key]=DatasetManager.load_joined_snapshot(source['tables'],source['join_keys'],source.get('population'))
+                        except (ValueError,sqlite3.Error) as error:
+                            raise ContractError('$.analysis_plan.source.join_keys',str(error)) from None
+                    else:
+                        dataset=DatasetManager.get_dataset(db,source['tables'][0])
+                        cache[key]=DatasetManager.load_dataset_dataframe(dataset)
+                frame=cache[key]
+                if joined:
+                    params=frame.bind(out['kind'],params)
+                    out['parameters']=params
                 if out['kind']=='aggregation':
-                    if joined_aggregate:
-                        params=bind_columns(params,cache[key])
-                        out['parameters']=params
-                        origins=cache[key].attrs['joined_aggregation']['origins']
+                    if joined:
+                        origins=frame.origins
                     else:
                         table, = source['tables']
                         origins={m['column']: (table, m['column']) for m in params['measures']}
                     params=bind_documented_units(params,origins,catalog)
-                    # The documented default is calculation evidence, not a new
-                    # authored constraint that a follow-up must redeclare.
+                if joined or out['kind']=='aggregation':
                     step['parameters']=params
                     contract['outputs'][i]['parameters']=params
             with phase('calculation',out['id']) as calculation_timing:
-                result=execute(out['kind'],params,cache[key])
+                result=execute(out['kind'],params,frame)
             with phase('output_verification',out['id']) as verification_timing:
                 if version and version == source_version(source,MetadataService.get_catalog_index().get('tables',{})):
                     from app.analysis.operations import stamp
@@ -120,14 +123,15 @@ def run(plan,db,emit):
                 outputs.record(out['kind'],params,result,source,len(steps),out['id'],contract)
             step['timings_ms']={r['phase']:r['duration_ms'] for r in (source_timing,load_timing,calculation_timing,verification_timing)}
         except (ValueError,TypeError,KeyError) as error:
-            if isinstance(error, UnsupportedOperation):
+            if isinstance(error, (UnsupportedOperation, ContractError)):
                 raise
-            if isinstance(error, JoinedGrainError) and error.combines_grains and len(plan['outputs']) == 1:
+            if isinstance(error, JoinedGrainError):
                 raise UnsupportedOperation(
-                    'The current join cannot total these sources separately at their own row grains '
-                    'in one table and retain unmatched records. Its inner join only keeps matches '
-                    f'and would inflate at least one measure. No partial report was published. {error}'
+                    'The current join would inflate at least one measure. No partial report was published. '
+                    + str(error)
                 ) from None
+            if joined:
+                raise UnsupportedOperation('The joined calculation could not verify its requested population or values: ' + str(error)) from None
             step['error']=str(error);steps.append(step)
             return {'failed':True,'type':'text','content':str(error),'analysis_outputs':outputs.export(),'calculation':{'steps':steps}},contract
         step['status']='succeeded';steps.append(step)

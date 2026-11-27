@@ -63,9 +63,6 @@ def apply_aggregation(df,p):
  if set(groups)&set(measures):raise ValueError('Grouping and measure columns must be distinct.')
  from app.analysis.filtering import filter_data
  working=filter_data(df,p['filters']) if p.get('filters') else df.copy()
- if 'joined_aggregation' in df.attrs:
-  from app.analysis.joined_aggregation import check_contributions
-  check_contributions(working,measures)
  fill=p.get('fill_missing',{})
  if not isinstance(fill,dict) or any(c not in groups for c in fill):raise ValueError('fill_missing maps grouping columns to scalar labels.')
  for column,value in fill.items():

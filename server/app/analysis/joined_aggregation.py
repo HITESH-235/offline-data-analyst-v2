@@ -2,12 +2,13 @@
 
 from collections import Counter, defaultdict
 from copy import deepcopy
+from dataclasses import dataclass
+import hashlib
+import json
 
 
 class JoinedGrainError(ValueError):
-    def __init__(self, detail, *, combines_grains):
-        super().__init__(detail)
-        self.combines_grains = combines_grains
+    """A joined input repeats an observation at a required source grain."""
 
 
 def column_references(table_id, table, column):
@@ -35,6 +36,7 @@ def joined_projection(conn, tables, columns, schema, edges, quote):
     table_types = {row[1]: (row[2], row[4]) for row in conn.execute('PRAGMA main.table_list')}
     reserved = set(owners)
     row_keys = {}
+    source_columns = {table_id: [] for table_id in tables}
     for index, (table_id, table) in enumerate(tables.items()):
         kind, without_rowid = table_types.get(table, (None, True))
         real_names = {row[1].casefold() for row in schema[table_id]}
@@ -43,6 +45,10 @@ def joined_projection(conn, tables, columns, schema, edges, quote):
             keys = [rowid]
         else:
             keys = [row[1] for row in sorted(schema[table_id], key=lambda row: row[5]) if row[5]]
+        source_columns[table_id] = [
+            f'{quote(table)}.{quote(column)} AS {quote(origins[table_id, column])}'
+            for column in columns[table_id]
+        ]
         labels = []
         for part, key in enumerate(keys):
             name = f'__join_row_{index}_{part}'
@@ -53,7 +59,10 @@ def joined_projection(conn, tables, columns, schema, edges, quote):
             # SQLite preserves key types. Pandas can round nullable integer keys
             # when it coerces them to floats, so keep their exact SQLite values.
             value = f'{quote(table)}.{quote(key)}'
-            projection.append(f'CASE WHEN {value} IS NOT NULL THEN quote({value}) END AS {quote(name)}')
+            expression = (f"CASE WHEN typeof({value}) = 'text' THEN 'text:' || hex(CAST({value} AS BLOB)) "
+                          f"WHEN {value} IS NOT NULL THEN quote({value}) END AS {quote(name)}")
+            projection.append(expression)
+            source_columns[table_id].append(expression)
         row_keys[table_id] = labels
     equivalence = defaultdict(list)
     for index, (left, left_col, right, right_col) in enumerate(edges):
@@ -72,7 +81,7 @@ def joined_projection(conn, tables, columns, schema, edges, quote):
         equivalence[left_col].append((origins[left, left_col], origins[right, right_col], name))
 
     exact_origins = {label: origin for origin, label in origins.items()}
-    return projection, dict(bindings), dict(owners.values()), row_keys, equivalence, exact_origins
+    return projection, dict(bindings), dict(owners.values()), row_keys, equivalence, exact_origins, source_columns
 
 
 def restore_equivalent_keys(frame, bindings, owners, equivalence):
@@ -105,18 +114,22 @@ def restore_equivalent_keys(frame, bindings, owners, equivalence):
     return frame.drop(columns=proof_columns)
 
 
-def bind_columns(parameters, frame):
-    from app.analysis.operations import ContractError, validate
+def _resolve(bindings, reference):
+    from app.analysis.operations import ContractError
 
-    bindings = frame.attrs['joined_aggregation']['bindings']
+    matches = bindings.get(reference, ())
+    if len(matches) != 1:
+        reason = 'ambiguous' if matches else 'unknown'
+        raise ContractError('$.analysis_plan.parameters',
+                            f'{reason} joined column {reference!r}. Use an exact table-qualified column.')
+    return next(iter(matches))
+
+
+def _bind_aggregation(parameters, bindings):
+    from app.analysis.operations import validate
 
     def resolve(reference):
-        matches = bindings.get(reference, ())
-        if len(matches) != 1:
-            reason = 'ambiguous' if matches else 'unknown'
-            raise ContractError('$.analysis_plan.parameters',
-                                f'{reason} joined column {reference!r}. Use an exact table-qualified column.')
-        return next(iter(matches))
+        return _resolve(bindings, reference)
 
     bound = deepcopy(parameters)
     groups = {name: resolve(name) for name in bound.get('group_by', [])}
@@ -129,9 +142,7 @@ def bind_columns(parameters, frame):
     for measure in bound['measures']:
         measure['column'] = resolve(measure['column'])
     for predicate in bound.get('filters', []):
-        predicate['column'] = resolve(predicate['column'])
-        if 'value_column' in predicate:
-            predicate['value_column'] = resolve(predicate['value_column'])
+        _bind_filter(predicate, resolve)
 
     def bind_group_expression(node):
         if node.get('column') in groups:
@@ -144,42 +155,216 @@ def bind_columns(parameters, frame):
     return validate('aggregation', bound)
 
 
-def check_contributions(frame, measures):
-    evidence = frame.attrs.get('joined_aggregation')
-    if not evidence:
-        return
 
-    sensitive_columns = [column for column, operation in measures.items()
-                         if operation in {'count', 'sum', 'mean'}]
-    combines_grains = len({evidence['owners'][column] for column in sensitive_columns}) > 1
-    for column in sensitive_columns:
-        contributing = frame[column].notna()
-        if not contributing.any():
-            continue
-        # A shared key used as a measure is safe only at each possible source grain.
-        for table in evidence['owners'][column]:
-            keys = evidence['row_keys'][table]
-            if not keys:
-                raise ValueError(f'Cannot establish source row identity for {column!r} in {table}.')
-            identities = frame.loc[contributing, keys]
-            if identities.isna().any().any():
-                raise ValueError(f'Cannot establish source row identity for {column!r} in {table}.')
-            if identities.duplicated().any():
+def _bind_filter(predicate, resolve):
+    predicate['column'] = resolve(predicate['column'])
+    if 'value_column' in predicate:
+        predicate['value_column'] = resolve(predicate['value_column'])
+
+
+def _ids(frame, keys, *, keep_order=False):
+    if not keys or frame[keys].isna().any().any():
+        raise ValueError('Cannot establish exact source-row identities.')
+    rows = list(frame[keys].itertuples(index=False, name=None))
+    return rows if keep_order else set(rows)
+
+
+def _digest(identities):
+    digest = hashlib.sha256()
+    for i, identity in enumerate(sorted(identities)):
+        if i % 2048 == 0:
+            from app.services.request_control import checkpoint
+
+            checkpoint()
+        digest.update(json.dumps(identity, separators=(',', ':')).encode() + b'\n')
+    return digest.hexdigest()
+
+
+@dataclass
+class JoinedSnapshot:
+    """Rows, live constraints and contributing identities from one read transaction."""
+    frame: object
+    source_frames: dict
+    bindings: dict
+    owners: dict
+    row_keys: dict
+    origins: dict
+    relationships: list
+    population: dict | None = None
+
+    def bind(self, kind, parameters):
+        if kind == 'aggregation':
+            return _bind_aggregation(parameters, self.bindings)
+        bound = deepcopy(parameters)
+
+        def resolve(reference):
+            return _resolve(self.bindings, reference)
+
+        filters = 'eligibility_filters' if kind == 'comparison_summary' else 'filters'
+        for predicate in bound.get(filters, []):
+            _bind_filter(predicate, resolve)
+        if kind == 'comparison_summary':
+            for key in ('column', 'value_column'):
+                bound[key] = resolve(bound[key])
+            if bound.get('group_by'):
+                bound['group_by'] = [resolve(name) for name in bound['group_by']]
+        elif kind == 'calendar_aggregate':
+            bound['date_column'] = resolve(bound['date_column'])
+
+            def formula(node):
+                if 'column' in node:
+                    node['column'] = resolve(node['column'])
+                for child in node.get('args', []):
+                    formula(child)
+
+            if bound['metric'].get('expression'):
+                formula(bound['metric']['expression'])
+        return bound
+
+    def prove(self, kind, p):
+        from app.analysis.calendar import evaluate
+        from app.analysis.entity_comparison import expression_columns
+        from app.analysis.filtering import filter_data, parse_dates
+        from app.services.planned_analysis import UnsupportedOperation
+
+        explicit = self.population or {}
+        mode = explicit.get('mode', 'retain')
+        grain = explicit.get('grain_table')
+        filters = p.get('eligibility_filters' if kind == 'comparison_summary' else 'filters', [])
+        scoped = filter_data(self.frame, filters)
+        measures = {}
+        if kind == 'aggregation':
+            measures = {m['label']: (m['column'], set(self.owners[m['column']])) for m in p['measures']}
+            relevant = set().union(*(tables for _, tables in measures.values()))
+        elif kind == 'comparison_summary':
+            left, right = set(self.owners[p['column']]), set(self.owners[p['value_column']])
+            relevant = left if left == right and len(left) == 1 else set(self.source_frames)
+        elif kind == 'calendar_aggregate':
+            if p.get('category_column'):
+                raise UnsupportedOperation('Grouped calendar aggregation requires one source table without joins.')
+            expression = p['metric'].get('expression')
+            if p['metric']['aggregation'] == 'sum':
+                owners = {self.owners[column] for column in expression_columns(expression)}
+                if not owners and grain:
+                    relevant = {grain}
+                elif len(owners) == 1 and len(next(iter(owners))) == 1:
+                    relevant = set(next(iter(owners)))
+                else:
+                    raise UnsupportedOperation('A joined calendar sum requires a single proven source grain for its measure.')
+            else:
+                relevant = set(self.source_frames)
+
+            def within_years(frame):
+                if p['date_column'] not in frame:
+                    return frame
+                dates = parse_dates(frame[p['date_column']], p['date_column'])
+                # A missing date remains eligible for proof. The calendar
+                # contract will reject it if it reaches calculation.
+                return frame.loc[dates.isna() | dates.dt.year.isin(p['years'])]
+
+            scoped = within_years(scoped)
+        else:
+            raise UnsupportedOperation('This typed calculation does not support verified joined inputs.')
+
+        if grain:
+            if grain not in self.source_frames:
+                raise UnsupportedOperation('The declared grain table is not in the verified join.')
+            if kind == 'calendar_aggregate' and p['metric']['aggregation'] == 'sum' and grain not in relevant:
+                raise UnsupportedOperation('The declared grain differs from the calendar measure source.')
+            if kind == 'aggregation':
+                relevant.add(grain)
+            elif kind == 'comparison_summary' and len(relevant) == 1 and grain not in relevant:
+                raise UnsupportedOperation('The declared grain differs from the comparison operands’ source.')
+            else:
+                relevant = {grain}
+
+        audits = {}
+        participating = {}
+        for table in sorted(relevant):
+            raw = self.source_frames[table]
+            local = [f for f in filters if f['column'] in raw and ('value_column' not in f or f['value_column'] in raw)]
+            eligible = filter_data(raw, local)
+            if kind == 'calendar_aggregate':
+                eligible = within_years(eligible)
+            keys = self.row_keys[table]
+            eligible_rows = _ids(eligible, keys, keep_order=True)
+            eligible_ids = set(eligible_rows)
+            if len(eligible_ids) != len(eligible_rows):
+                raise UnsupportedOperation('Cannot prove distinct eligible source rows.')
+            structural = _ids(self.frame, keys)
+            excluded = eligible_ids - structural
+            actual_rows = _ids(scoped, keys, keep_order=True)
+            actual_ids = set(actual_rows)
+            if not actual_ids <= eligible_ids:
+                raise UnsupportedOperation('Joined rows do not agree with source-local eligibility.')
+            if len(actual_rows) != len(actual_ids):
                 raise JoinedGrainError(
-                    f'Join repeats contributing rows for {column!r} from {table}. '
-                    'Use a source or join that preserves one contribution per source row.',
-                    combines_grains=combines_grains)
+                    f'Join repeats contributing rows in {table}. Use a typed operation that preserves the source grain.')
+            if excluded and mode != 'matched_only':
+                raise UnsupportedOperation(
+                    f'The join would drop {len(excluded):,} eligible source rows from {table}. '
+                    'Select matched-only explicitly or use a supported operation that retains the required rows.')
+            participating[table] = (eligible, actual_ids)
+            audits[table] = {
+                'eligible': len(eligible_ids), 'eligible_sha256': _digest(eligible_ids),
+                'joined': len(actual_ids), 'joined_sha256': _digest(actual_ids),
+                'unmatched': len(excluded), 'unmatched_sha256': _digest(excluded),
+                'excluded_by_joined_filters': len((eligible_ids & structural) - actual_ids),
+            }
 
+        observations = {}
+        for label, (column, tables) in measures.items():
+            observations[label] = {}
+            for table in sorted(tables):
+                keys = self.row_keys[table]
+                eligible, actual_ids = participating[table]
+                expected = _ids(eligible.loc[eligible[column].notna()], keys) & actual_ids
+                actual = _ids(scoped.loc[scoped[column].notna()], keys)
+                if expected != actual:
+                    raise UnsupportedOperation('The joined measure does not agree with its source observations.')
+                observations[label][table] = {'count': len(actual), 'sha256': _digest(actual)}
+        if kind == 'calendar_aggregate':
+            metric = p['metric']
+            usable = scoped
+            if metric['aggregation'] == 'sum':
+                values = evaluate(metric['expression'], scoped, allow_missing=True)
+                if hasattr(values, 'notna'):
+                    usable = scoped.loc[values.notna()]
+            observations[metric['name']] = {}
+            for table in sorted(relevant):
+                keys = self.row_keys[table]
+                eligible, actual_ids = participating[table]
+                expected = actual_ids
+                if metric['aggregation'] == 'sum':
+                    amounts = evaluate(metric['expression'], eligible, allow_missing=True)
+                    if hasattr(amounts, 'notna'):
+                        expected = _ids(eligible.loc[amounts.notna()], keys) & actual_ids
+                contributing = _ids(usable, keys)
+                if expected != contributing:
+                    raise UnsupportedOperation('Calendar contributors differ from the eligible source observations.')
+                observations[metric['name']][table] = {'count': len(contributing), 'sha256': _digest(contributing)}
+        if kind == 'comparison_summary':
+            from app.analysis.filtering import column_comparison
 
-def check_join_grain(frame, owners, row_keys, grain_columns):
-    """Require a single proven measure grain, or preserve every participating grain."""
-    from app.services.planned_analysis import UnsupportedOperation
+            condition = {key: p[key] for key in ('column','operator','value_column','value_type','date_part') if key in p}
 
-    population = row_keys
-    if grain_columns:
-        resolved = {owners.get(col, ()) for col in grain_columns}
-        if len(resolved) == 1 and len(next(iter(resolved))) == 1:
-            population = {table: row_keys[table] for table in next(iter(resolved))}
-    for table, keys in population.items():
-        if not keys or frame[keys].isna().any().any() or frame[keys].duplicated().any():
-            raise UnsupportedOperation(f'The join cannot verify one contribution per source row in {table}. Use a typed aggregation with an explicit measure grain.')
+            def comparison_populations(data):
+                left, right = data[p['column']], data[p['value_column']]
+                if p.get('value_type') == 'date':
+                    left, right = parse_dates(left, p['column']), parse_dates(right, p['value_column'])
+                return {'comparable': data.loc[left.notna() & right.notna()],
+                        'matched': data.loc[column_comparison(data, condition)]}
+
+            for label, subset in comparison_populations(scoped).items():
+                observations[label] = {}
+                for table in sorted(relevant):
+                    keys = self.row_keys[table]
+                    eligible, actual_ids = participating[table]
+                    contributing = _ids(subset, keys)
+                    if p['column'] in eligible and p['value_column'] in eligible:
+                        expected = _ids(comparison_populations(eligible)[label], keys) & actual_ids
+                        if expected != contributing:
+                            raise UnsupportedOperation('Comparison contributors differ from the eligible source observations.')
+                    observations[label][table] = {'count': len(contributing), 'sha256': _digest(contributing)}
+        return {'relationships': self.relationships, 'mode': mode, 'grain_table': grain, 'sources': audits,
+                'measures': observations}

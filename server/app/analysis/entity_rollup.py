@@ -7,7 +7,7 @@ import sqlite3
 
 import pandas as pd
 
-from app.analysis.entity_sources import catalog_database, key_family, quote, verify_foreign_keys
+from app.analysis.entity_sources import catalog_database, key_family, quote, verify_foreign_keys, verify_snapshot_keys
 from app.analysis.filtering import filter_data
 from app.analysis.source_units import documented_unit
 from app.services.request_control import checkpoint
@@ -53,11 +53,13 @@ def resolve_source(parameters, source, catalog):
     return {'tables': tables, 'join_keys': edges}
 
 
-def load_frames(tables):
+def load_frames(tables, edges, *, unique_parent):
     """Read the participating tables from one SQLite snapshot."""
     path, names = catalog_database(tables)
     with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
         db.execute('BEGIN')
+        db.execute('SELECT name FROM sqlite_master').fetchall()
+        verify_snapshot_keys(db, names, edges, unique_parent=unique_parent)
         frames = {}
         for name, table in names.items():
             checkpoint()

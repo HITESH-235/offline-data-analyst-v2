@@ -5,8 +5,7 @@ from pathlib import Path
 import sqlite3
 
 
-def quote(name):
-    return '"' + name.replace('"', '""') + '"'
+from app.analysis.relationships import quote, unique_key
 
 
 def catalog_database(tables):
@@ -23,27 +22,21 @@ def catalog_database(tables):
 def verify_foreign_keys(tables, edges, *, unique_parent=False):
     path, names = catalog_database(tables)
     with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
-        for edge in edges:
-            child = names[edge['from_table']]
-            parent = names[edge['to_table']]
-            fk, pk = edge['from_column'], edge['to_column']
-            keys = db.execute('PRAGMA foreign_key_list(' + quote(child) + ')').fetchall()
-            matches = [row for row in keys if row[2] == parent and row[3] == fk and row[4] == pk]
-            if len(matches) != 1 or sum(row[0] == matches[0][0] for row in keys) != 1:
-                raise ValueError(f'Expected one declared single-column foreign key from {child}.{fk} to {parent}.{pk}.')
-            if unique_parent and not declared_unique(db, parent, pk):
-                raise ValueError(f'Parent key {parent}.{pk} must have a declared single-column primary or unique key.')
+        db.execute('BEGIN')
+        verify_snapshot_keys(db, names, edges, unique_parent=unique_parent)
 
 
-def declared_unique(db, table, key):
-    columns = db.execute('PRAGMA table_info(' + quote(table) + ')').fetchall()
-    if [row[1] for row in columns if row[5]] == [key]:
-        return True
-    return any(
-        unique and not partial
-        and [row[2] for row in db.execute('PRAGMA index_info(' + quote(index) + ')')] == [key]
-        for _, index, unique, _, partial in db.execute('PRAGMA index_list(' + quote(table) + ')')
-    )
+def verify_snapshot_keys(db, names, edges, *, unique_parent=False):
+    for edge in edges:
+        child = names[edge['from_table']]
+        parent = names[edge['to_table']]
+        fk, pk = edge['from_column'], edge['to_column']
+        keys = db.execute('PRAGMA foreign_key_list(' + quote(child) + ')').fetchall()
+        matches = [row for row in keys if row[2] == parent and row[3] == fk and row[4] == pk]
+        if len(matches) != 1 or sum(row[0] == matches[0][0] for row in keys) != 1:
+            raise ValueError(f'Expected one declared single-column foreign key from {child}.{fk} to {parent}.{pk}.')
+        if unique_parent and not unique_key(db, parent, (pk,)):
+            raise ValueError(f'Parent key {parent}.{pk} must have a declared single-column primary or unique key.')
 
 
 def key_family(series):
@@ -72,7 +65,10 @@ def resolve_plan_sources(plan):
     inherited = []
     for i, out in staged:
         try:
-            resolved = resolvers[out['kind']](out['parameters'], out.get('source') or plan['source'], catalog)
+            source = out.get('source') or plan['source']
+            if source.get('population'):
+                raise ValueError('Staged entity operations define their own population and do not accept an ordinary join population.')
+            resolved = resolvers[out['kind']](out['parameters'], source, catalog)
         except (ValueError, sqlite3.Error) as error:
             raise ContractError(f'$.analysis_plan.outputs[{i}].source', str(error)) from None
         if out.get('source'):

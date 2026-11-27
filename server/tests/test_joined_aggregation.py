@@ -65,8 +65,10 @@ class JoinedAggregationTest(unittest.TestCase):
         self.db.add(DBProject(id='join-audit', name='Join audit'))
         self.db.commit()
 
-    def send(self, database, tables, keys, column, group=None, filters=None, other_outputs=()):
+    def send(self, database, tables, keys, column, group=None, filters=None, other_outputs=(), population=None):
         source = {'tables': [f'{database}::{table}' for table in tables], 'join_keys': keys}
+        if population:
+            source['population'] = population
         parameters = {'measures': [{'id': 'amount', 'column': column, 'operation': 'sum', 'label': 'Total'}]}
         if group:
             parameters['group_by'] = [group]
@@ -117,13 +119,14 @@ class JoinedAggregationTest(unittest.TestCase):
             with self.subTest(column=column):
                 result, failed = self.send('billing.sqlite', tables, keys, column)
                 self.assertTrue(failed, result)
-                self.assertIn('Join repeats contributing rows', result['calculation']['steps'][0]['error'])
-                self.assertEqual(result['analysis_package']['tables'], [])
+                self.assertIn('Join repeats contributing rows', result['content'])
+                self.assertEqual(result.get('analysis_package', {}).get('tables', []), [])
 
     def test_filters_apply_before_grain_check_and_separate_totals_keep_their_ids(self):
         keys = [key('billing.sqlite', 'payments', 'paid_invoice', 'invoices', 'invoice_id')]
         result, failed = self.send('billing.sqlite', ['invoices', 'payments'], keys, 'invoices.invoice_amount',
-                                   filters=[{'column': 'payments.payment_id', 'operator': '==', 'value': 'P1'}])
+                                   filters=[{'column': 'payments.payment_id', 'operator': '==', 'value': 'P1'}],
+                                   population={'grain_table':'billing.sqlite::invoices','mode':'matched_only'})
         self.assertFalse(failed, result)
         self.assertEqual(result['results']['data'], [{'Total': 120}])
         line_total = {'id': 'lines', 'kind': 'aggregation', 'source': {'tables': ['billing.sqlite::line_items']},
@@ -138,21 +141,22 @@ class JoinedAggregationTest(unittest.TestCase):
 
     def test_joined_nonaggregate_requires_a_proven_contributing_grain(self):
         from app.services.dataset_manager import DatasetManager
-        from app.services.planned_analysis import UnsupportedOperation
-
         database='billing.sqlite'
         keys=[key(database,'payments','paid_invoice','invoices','invoice_id')]
         tables=[f'{database}::payments',f'{database}::invoices']
-        protected=DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('payment_amount',))
-        self.assertEqual(protected['payment_amount'].sum(),130)
-        with self.assertRaisesRegex(UnsupportedOperation,'one contribution per source row'):
-            DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('invoice_amount',))
-        with self.assertRaisesRegex(UnsupportedOperation,'one contribution per source row'):
-            DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('invoice_amount','payment_amount'))
+        from app.analysis.operations import execute
+        from app.analysis.joined_aggregation import JoinedGrainError
+
+        snapshot=DatasetManager.load_joined_snapshot(tables,keys)
+        amount=lambda column: {'measures':[{'id':'amount','column':column,'operation':'sum','label':'Total'}]}
+        self.assertEqual(execute('aggregation',amount('payment_amount'),snapshot)['data'],[{'Total':130}])
+        with self.assertRaisesRegex(JoinedGrainError,'Join repeats contributing rows'):
+            execute('aggregation',amount('invoice_amount'),snapshot)
         with sqlite3.connect(self.root/database) as db:
             db.execute("DELETE FROM payments WHERE payment_id='P2'")
-        one_to_one=DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('invoice_amount','payment_amount'))
-        self.assertEqual(len(one_to_one),2)
+            db.execute("INSERT INTO payments VALUES ('P4','C',15)")
+        one_to_one=DatasetManager.load_joined_snapshot(tables,keys)
+        self.assertEqual(execute('aggregation',amount('invoice_amount'),one_to_one)['data'],[{'Total':270}])
 
     def test_custom_joined_python_stops_before_selector_and_sandbox(self):
         from app.llm.agent import Agent
@@ -171,7 +175,7 @@ class JoinedAggregationTest(unittest.TestCase):
         keys = [key('subscriptions.sqlite', 'memberships', 'territory', 'territories', 'code')]
         result, failed = self.send('subscriptions.sqlite', ['memberships', 'territories'], keys, 'member', 'label')
         self.assertTrue(failed, result)
-        self.assertIn("ambiguous joined column 'label'", result['calculation']['steps'][0]['error'])
+        self.assertIn("ambiguous joined column 'label'", result['content'])
 
     def test_declared_shared_key_preserves_output_name_and_checks_both_grains(self):
         keys = [key('subscriptions.sqlite', 'collections', 'member', 'memberships', 'member')]
@@ -194,8 +198,8 @@ class JoinedAggregationTest(unittest.TestCase):
                 ChatRequest(project_id='join-audit', dataset_id='subscriptions.sqlite::collections',
                             message='Count member.'), self.db, lambda _: None)
         self.assertTrue(failed, result)
-        self.assertIn('Join repeats contributing rows', result['calculation']['steps'][0]['error'])
-        self.assertEqual(result['analysis_package']['tables'], [])
+        self.assertIn('Join repeats contributing rows', result['content'])
+        self.assertEqual(result.get('analysis_package', {}).get('tables', []), [])
 
     def test_collation_equality_cannot_make_different_key_values_interchangeable(self):
         with sqlite3.connect(self.root / 'subscriptions.sqlite') as conn:
@@ -210,7 +214,7 @@ class JoinedAggregationTest(unittest.TestCase):
         keys = [key('subscriptions.sqlite', 'child', 'code', 'parent', 'code')]
         result, failed = self.send('subscriptions.sqlite', ['parent', 'child'], keys, 'amount', 'code')
         self.assertTrue(failed, result)
-        self.assertIn("ambiguous joined column 'code'", result['calculation']['steps'][0]['error'])
+        self.assertIn("ambiguous joined column 'code'", result['content'])
         result, failed = self.send('subscriptions.sqlite', ['parent', 'child'], keys, 'amount', 'child.code')
         self.assertFalse(failed, result)
         self.assertEqual(result['results']['data'], [{'subscriptions.sqlite::child.code': 'a', 'Total': 9}])

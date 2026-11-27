@@ -150,90 +150,77 @@ class DatasetManager:
         raise ValueError(f"Unsupported format: .{ext}")
 
     @staticmethod
-    def load_joined_dataframe(table_ids: List[str], join_keys: List[dict] = None, nrows: Optional[int] = None,
-                              *, for_aggregation: bool = False, grain_columns=()) -> pd.DataFrame:
-        """
-        Loads and auto-joins multiple database tables into a single analytical DataFrame.
-        """
+    def load_joined_snapshot(table_ids, join_keys, population=None):
+        """Materialize the join and its exact unjoined inputs from a read snapshot."""
         import sqlite3
         from contextlib import closing
-        from pathlib import Path
+        from app.analysis.entity_sources import catalog_database
+        from app.analysis.joined_aggregation import JoinedSnapshot, joined_projection, restore_equivalent_keys
+        from app.analysis.relationships import discover, flatten, quote, select_relationships
+        from app.services.olist_import import APPLICATION_ID, validate_join_grain
+        from app.services.request_control import RequestStopped, checkpoint
 
-        datasets = [DatasetManager.get_dataset(None, table_id) for table_id in table_ids]
-        if not datasets or any(dataset is None for dataset in datasets):
-            raise ValueError("The selected dataset could not be found.")
-        if len(datasets) == 1:
-            return DatasetManager.load_dataset_dataframe(datasets[0], nrows=nrows)
+        def stop_query():
+            try:
+                checkpoint()
+                return 0
+            except RequestStopped:
+                return 1
 
-        first = datasets[0]
-        if any(dataset.filepath != first.filepath or not dataset.table_name for dataset in datasets):
-            raise ValueError("Joined tables must belong to the same SQLite database.")
+        path, tables = catalog_database(table_ids)
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as conn:
+            conn.set_progress_handler(stop_query, 10000)
+            conn.execute('PRAGMA foreign_keys=ON')
+            conn.execute('BEGIN')
+            conn.execute('SELECT name FROM sqlite_master').fetchall()
+            if conn.execute('PRAGMA application_id').fetchone()[0] == APPLICATION_ID:
+                validate_join_grain(tables.values())
+            relationships = select_relationships(table_ids, join_keys, list(discover(conn, tables)))
+            for child in {rel['from_table'] for rel in relationships}:
+                # Preparing bytecode detects SQLite foreign-key mismatches without
+                # executing a mutation or rejecting legitimate unmatched inputs.
+                conn.execute(f'EXPLAIN INSERT INTO {quote(tables[child])} DEFAULT VALUES').fetchall()
+            keys = [key for edge in relationships for key in flatten(edge)]
+            edges = [(k['from_table'],k['from_column'],k['to_table'],k['to_column']) for k in keys]
+            schema = {table_id: conn.execute(f'PRAGMA table_xinfo({quote(table)})').fetchall()
+                      for table_id, table in tables.items()}
+            columns = {table: [row[1] for row in info if row[6] != 1] for table, info in schema.items()}
+            if any(lc not in columns[left] or rc not in columns[right] for left, lc, right, rc in edges):
+                raise ValueError('A declared join key references a column absent from the live schema.')
 
-        def quote(identifier):
-            return '"' + identifier.replace('"', '""') + '"'
-
-        with closing(sqlite3.connect(Path(first.filepath).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-            tables = {dataset.id: dataset.table_name for dataset in datasets}
-            schema = {
-                table_id: list(conn.execute(f"PRAGMA table_xinfo({quote(table)})"))
-                for table_id, table in tables.items()
-            }
-            columns = {table_id: [row[1] for row in info if row[6] == 0 or for_aggregation and row[6] != 1]
-                       for table_id, info in schema.items()}
-            from app.analysis.entity_sources import declared_unique
-            relationships = set()
-            for table_id, table in tables.items():
-                declared = conn.execute(f"PRAGMA foreign_key_list({quote(table)})").fetchall()
-                relationships.update((table_id, row[3], f"{first.parent_db}::{row[2]}", row[4])
-                                     for row in declared
-                                     if sum(other[0] == row[0] for other in declared) == 1
-                                     and row[4] and row[2] in tables.values() and declared_unique(conn,row[2],row[4]))
-            edges = []
-            for key in join_keys or []:
-                edge = (key["from_table"], key["from_column"], key["to_table"], key["to_column"])
-                left, left_col, right, right_col = edge
-                if left_col not in columns.get(left, []) or right_col not in columns.get(right, []):
-                    raise ValueError("A join key references an unknown table or column.")
-                if edge not in relationships and (right, right_col, left, left_col) not in relationships:
-                    raise ValueError("A join key does not match a declared single-column foreign key.")
-                edges.append(edge)
-
-            # Apply every relationship, including multiple predicates between two tables.
-            joined = {first.id}
+            joined = {table_ids[0]}
             joins = []
             while joined != set(tables):
-                next_table = next((
-                    right if left in joined else left
-                    for left, _, right, _ in edges
-                    if (left in joined) != (right in joined)
-                ), None)
-                if next_table is None:
-                    raise ValueError("The selected tables have no complete foreign-key join path.")
-                predicates = [
-                    f"{quote(tables[left])}.{quote(left_col)} = {quote(tables[right])}.{quote(right_col)}"
-                    for left, left_col, right, right_col in edges
-                    if (left == next_table and right in joined) or (right == next_table and left in joined)
-                ]
-                joins.append(f"JOIN {quote(tables[next_table])} ON " + " AND ".join(predicates))
-                joined.add(next_table)
+                edge = next(e for e in relationships if (e['from_table'] in joined) != (e['to_table'] in joined))
+                left, right = edge['from_table'], edge['to_table']
+                target = right if left in joined else left
+                # SQLite foreign keys compare with the parent key's collation
+                # and affinity. Unary + removes the child's column affinity
+                # without converting its value, so the parent governs equality.
+                predicates = [f"{quote(tables[right])}.{quote(k['to_column'])} = "
+                              f"+{quote(tables[left])}.{quote(k['from_column'])}" for k in flatten(edge)]
+                joins.append(f"JOIN {quote(tables[target])} ON " + " AND ".join(predicates))
+                joined.add(target)
 
-            from app.analysis.joined_aggregation import joined_projection, restore_equivalent_keys, check_join_grain
-            projection, bindings, owners, row_keys, equivalence, exact_origins = joined_projection(
+            projection, bindings, owners, row_keys, equivalence, origins, source_columns = joined_projection(
                 conn, tables, columns, schema, edges, quote)
-            sql = f"SELECT {', '.join(projection)} FROM {quote(first.table_name)} " + " ".join(joins)
-            params = None
-            if nrows is not None:
-                sql += " LIMIT ?"
-                params = (nrows,)
-            frame = pd.read_sql_query(sql, conn, params=params)
+            raw = {}
+            for table_id, table in tables.items():
+                checkpoint()
+                raw[table_id] = pd.read_sql_query(
+                    f"SELECT {', '.join(source_columns[table_id])} FROM {quote(table)}", conn,
+                    coerce_float=False,dtype_backend='numpy_nullable')
+            checkpoint()
+            frame = pd.read_sql_query(
+                f"SELECT {', '.join(projection)} FROM {quote(tables[table_ids[0]])} " + " ".join(joins), conn,
+                coerce_float=False,dtype_backend='numpy_nullable')
             frame = restore_equivalent_keys(frame, bindings, owners, equivalence)
-            if for_aggregation:
-                frame.attrs['joined_aggregation'] = {
-                    'bindings': bindings, 'owners': owners, 'row_keys': row_keys, 'origins': exact_origins,
-                }
-                return frame
-            check_join_grain(frame, owners, row_keys, grain_columns)
-            return frame.drop(columns=[col for keys in row_keys.values() for col in keys])
+            for alias, owner in owners.items():
+                if alias not in origins:
+                    for table in owner:
+                        raw[table][alias] = raw[table][f'{table}.{alias}']
+            frame.attrs['joined_source'] = True
+            return JoinedSnapshot(frame, raw, bindings, owners, row_keys, origins, relationships, population)
 
     @staticmethod
     def get_preview(db_dataset: DBDataset) -> dict:

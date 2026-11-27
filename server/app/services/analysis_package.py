@@ -46,6 +46,20 @@ class OutputAccumulator:
             self.charts.append({'id':f'chart-{len(self.charts)+1}','kind':'result','table_id':table['id'],'specification':copy.deepcopy(parameters)})
             return
         data=result.get('results') if tool=='run_code' else result
+        joined = len(source.get('tables', [])) > 1 or bool(source.get('join_keys'))
+        if joined and tool == 'run_code':
+            raise ValueError('Custom joined outputs cannot be verified.')
+        if joined and tool not in STAGED_OPERATIONS:
+            from app.analysis.relationships import flatten
+            from app.services.planned_analysis import join_identity
+
+            proof = (data or {}).get('join_evidence') or {}
+            keys = [key for edge in proof.get('relationships', []) for key in flatten(edge)]
+            declared = source.get('population') or {}
+            if (not proof.get('sources') or join_identity(keys) != join_identity(source.get('join_keys', []))
+                    or proof.get('mode') != declared.get('mode', 'retain')
+                    or proof.get('grain_table') != declared.get('grain_table')):
+                raise ValueError('Joined output lacks matching verified relationship and population evidence.')
         if tool=='run_code' and result.get('verified_tables'):
             for entry in result['verified_tables']:
                 self.record(entry['tool'],entry['parameters'],entry['result'],source,step_index,entry['id'],contract)
@@ -103,7 +117,7 @@ def validate_requirements(contract):
     if not isinstance(contract,dict) or set(contract)-{'outputs','chart_scope'} or not isinstance(contract.get('outputs'),list) or not contract['outputs']:
         raise ValueError('Completion contract requires a nonempty outputs list and optional chart_scope.')
     contract=copy.deepcopy(contract)
-    allowed={'id','kind','columns','measures','group_by','scope','filters','source_tables','parameters','sort_by','ascending','join_keys','fill_missing'}
+    allowed={'id','kind','columns','measures','group_by','scope','filters','source_tables','parameters','sort_by','ascending','join_keys','join_population','fill_missing'}
     for spec in contract['outputs']:
         if not isinstance(spec,dict) or set(spec)-allowed or not isinstance(spec.get('id'),str) or not spec.get('id') or spec.get('kind') not in CALCULATIONS|{'filtering'}:
             raise ValueError('Each requested output needs id/kind and only supported requirement fields.')
@@ -156,6 +170,7 @@ def _matches(spec,table):
     if spec.get('join_keys') is not None:
         from app.services.planned_analysis import join_identity
         if join_identity(spec['join_keys'])!=join_identity(table['source'].get('join_keys',[])):return False
+    if spec.get('join_population') is not None and spec['join_population']!=table['source'].get('population'):return False
     if spec.get('group_by') is not None and spec['group_by']!=table['parameters'].get('group_by',[]):return False
     if spec.get('fill_missing') is not None and spec['fill_missing']!=table['parameters'].get('fill_missing',{}):return False
     population=r.get('comparison_audit',{}).get('parameters',{}).get('eligibility_filters',table['parameters'].get('filters',[]))

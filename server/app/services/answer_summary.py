@@ -158,7 +158,15 @@ def table_summary(table):
 
 
 def render(tables, question, charts=(), *, table_in_chat=False, has_detail=None):
-    summaries=[('**'+_md(t['label'])+'**\n\n' if len(tables)>1 else '')+table_summary(t) for t in tables]
+    summaries=[]
+    for table in tables:
+        summary=table_summary(table)
+        proof=table['result'].get('join_evidence') or {}
+        excluded=[f"**{audit['unmatched']:,}** from {_md(source)}"
+                  for source,audit in proof.get('sources',{}).items() if audit['unmatched']]
+        if excluded:
+            summary+='\n\nMatched-only join excluded '+', '.join(excluded)+' among rows eligible under source-local filters.'
+        summaries.append(('**'+_md(table['label'])+'**\n\n' if len(tables)>1 else '')+summary)
     text='\n\n'.join(summaries)
     if charts and any(c.get('kind')=='result' and any(t['id']==c.get('table_id') and t['result'].get('correlation') for t in tables) for c in charts):
         text+='\n\nThe verified heatmap is available in **Open result → Chart**.'
