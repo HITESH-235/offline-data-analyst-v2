@@ -147,8 +147,12 @@ class JoinedAggregationTest(unittest.TestCase):
         self.assertEqual(protected['payment_amount'].sum(),130)
         with self.assertRaisesRegex(UnsupportedOperation,'one contribution per source row'):
             DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('invoice_amount',))
-        with self.assertRaisesRegex(UnsupportedOperation,'one contributing source grain'):
+        with self.assertRaisesRegex(UnsupportedOperation,'one contribution per source row'):
             DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('invoice_amount','payment_amount'))
+        with sqlite3.connect(self.root/database) as db:
+            db.execute("DELETE FROM payments WHERE payment_id='P2'")
+        one_to_one=DatasetManager.load_joined_dataframe(tables,keys,grain_columns=('invoice_amount','payment_amount'))
+        self.assertEqual(len(one_to_one),2)
 
     def test_custom_joined_python_stops_before_selector_and_sandbox(self):
         from app.llm.agent import Agent

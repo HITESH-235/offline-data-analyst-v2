@@ -180,11 +180,14 @@ class DatasetManager:
             }
             columns = {table_id: [row[1] for row in info if row[6] == 0 or for_aggregation and row[6] != 1]
                        for table_id, info in schema.items()}
+            from app.analysis.entity_sources import declared_unique
             relationships = set()
             for table_id, table in tables.items():
                 declared = conn.execute(f"PRAGMA foreign_key_list({quote(table)})").fetchall()
                 relationships.update((table_id, row[3], f"{first.parent_db}::{row[2]}", row[4])
-                                     for row in declared if sum(other[0] == row[0] for other in declared) == 1)
+                                     for row in declared
+                                     if sum(other[0] == row[0] for other in declared) == 1
+                                     and row[4] and row[2] in tables.values() and declared_unique(conn,row[2],row[4]))
             edges = []
             for key in join_keys or []:
                 edge = (key["from_table"], key["from_column"], key["to_table"], key["to_column"])

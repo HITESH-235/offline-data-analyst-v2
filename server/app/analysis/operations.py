@@ -599,7 +599,7 @@ def canonical_planner_requirements(value):
                 if source and source not in {p['column'],p['value_column']}:raise ContractError(path+'.measures.source_column','conflicts with comparison operands')
                 unit=m.get('unit')
                 permitted={'%','percent','percentage'} if op=='percentage' else {'count',p.get('count_label','Count').casefold()}
-                if unit and unit.lower() not in permitted:raise ContractError(path+'.measures.unit','conflicts with the comparison measure dimension')
+                if unit and unit.casefold() not in permitted:raise ContractError(path+'.measures.unit','conflicts with the comparison measure dimension')
             elif kind=='calendar_aggregate':
                 metric=p['metric']
                 if op and op!=metric['aggregation']:raise ContractError(path+'.measures.operation','conflicts with typed calendar aggregation')

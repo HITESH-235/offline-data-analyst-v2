@@ -178,9 +178,8 @@ def check_join_grain(frame, owners, row_keys, grain_columns):
     population = row_keys
     if grain_columns:
         resolved = {owners.get(col, ()) for col in grain_columns}
-        if len(resolved) != 1 or len(next(iter(resolved))) != 1:
-            raise UnsupportedOperation('The joined operation cannot establish one contributing source grain for its operands.')
-        population = {table: row_keys[table] for table in next(iter(resolved))}
+        if len(resolved) == 1 and len(next(iter(resolved))) == 1:
+            population = {table: row_keys[table] for table in next(iter(resolved))}
     for table, keys in population.items():
         if not keys or frame[keys].isna().any().any() or frame[keys].duplicated().any():
             raise UnsupportedOperation(f'The join cannot verify one contribution per source row in {table}. Use a typed aggregation with an explicit measure grain.')

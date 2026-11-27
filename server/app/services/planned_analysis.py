@@ -76,7 +76,7 @@ def run(plan,db,emit):
             grain_columns = ()
             if out['kind'] == 'comparison_summary':
                 grain_columns = (params['column'], params['value_column'])
-            elif out['kind'] == 'calendar_aggregate' and params['metric'].get('expression'):
+            elif out['kind'] == 'calendar_aggregate' and params['metric']['aggregation'] == 'sum':
                 from app.analysis.entity_comparison import expression_columns
                 grain_columns = tuple(sorted(expression_columns(params['metric']['expression'])))
             ranked = is_ranking(out['kind'], params)

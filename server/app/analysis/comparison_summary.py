@@ -15,7 +15,7 @@ def contract_instructions():
          'Calendar dates use value_type=date and date_part=date. matched_label names the numerator. '
          'Compatibility aliases are explicit: filters becomes eligibility_filters, and = becomes ==. '
          'Never supply both population fields or unknown fields. Do not remove population filters to fix a schema error. '
-         'Use group_by for grouped comparisons and sort_by=percentage, ascending=false to rank rates. The single combined table retains every group and reports zero denominators as null (sorted last). Missing comparison dates are counted only among rows with an actual date. count_label and comparison_label customize generic measure labels. The operation excludes either missing date from the denominator.')
+         'Use group_by for grouped comparisons and sort_by=percentage, ascending=false to rank rates. The single combined table retains every group and reports zero denominators as null (sorted last). Missing right-hand values are counted only among rows with a left-hand value. count_label and comparison_label customize generic measure labels. The operation excludes either missing value from the denominator.')
 
 
 def normalize_parameters(p):
@@ -48,6 +48,7 @@ def calculate(df,p):
   return grouped(selected,p,a,b,matched,facts)
  names=output_names(p)
  row={name:facts[op] for op,name in names.items()}
+ if len(row)!=len(names):raise ValueError('Comparison output labels must be distinct.')
  return {'analysis_kind':'comparison_summary','columns':list(row),'data':[row],'row_count':1,
          'measure_provenance':provenance(p,names),'comparison_audit':{**facts,'parameters':p},
          'units':{names['percentage']:'%'}}
