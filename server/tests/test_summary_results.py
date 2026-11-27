@@ -43,6 +43,35 @@ class SummaryResultsTest(unittest.TestCase):
         result = self.execute({'filters': [{'column': 'Quantity', 'operator': '>', 'value': 4}]})
         self.assertEqual(result['data'], [{'ProductName': 'A', 'Quantity': 6}])
 
+    def test_verified_narrative_statistics_reopen_without_raw_input_rows(self):
+        from app.analysis.operations import execute, output_contract
+        from app.services.analysis_package import finalize, OutputAccumulator
+
+        source={'tables':['fixture'],'join_keys':[]}
+        params={'columns':['Quantity'],'statistics':['count','mean']}
+        plan={'source':source,'outputs':[{'id':'stats','kind':'statistics','parameters':params}]}
+        contract=output_contract(plan)
+        outputs=OutputAccumulator()
+        outputs.record('statistics',params,execute('statistics',params,self.frame),source,0,'stats',contract)
+        response=finalize({'analysis_outputs':outputs.export()},'Describe quantities','test','response',contract)
+        pack=response['analysis_package']
+        self.assertEqual(pack['status'],'complete')
+        self.assertEqual(pack['tables'],[])
+        self.assertFalse(pack['presentation']['has_detail'])
+
+        engine=create_engine('sqlite://')
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            db.add(DBProject(id='test',name='Test'))
+            db.add(DBChatHistory(id='response',project_id='test',role='assistant',content=response['content'],
+                                 metadata_json=json.dumps({'analysis_package':pack})))
+            db.commit()
+            reopened,=list_saved_analyses('test',db)
+        self.assertTrue(reopened['verifiedSummary'])
+        self.assertEqual(reopened['analysisPackage'],pack)
+        self.assertIn('mean: 4',reopened['content'])
+
     def test_saved_library_excludes_legacy_summary_rows(self):
         engine = create_engine('sqlite://')
         Base.metadata.create_all(engine)

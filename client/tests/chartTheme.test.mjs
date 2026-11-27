@@ -78,3 +78,11 @@ test('ordinary category text does not assign semantic colors',()=>{
     assert.deepEqual(pie.data[0].values,[3,2,1]);
   }
 });
+
+test('explicit heatmap color scale and hover formatting survive for a saved figure',()=>{
+  const trace={type:'heatmap', z:[[1,.2],[.2,1]], zmin:0, zmax:1, colorscale:'Viridis',
+    hovertemplate:'Estimate %{z:.3f}<extra></extra>'};
+  const themed=applyPlotTheme({data:[trace],layout:{title:'Correlation'}},palette('dark')).data[0];
+  assert.deepEqual([themed.colorscale,themed.zmin,themed.zmax,themed.hovertemplate],
+    ['Viridis',0,1,trace.hovertemplate]);
+});

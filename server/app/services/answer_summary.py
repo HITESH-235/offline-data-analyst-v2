@@ -133,7 +133,15 @@ def table_summary(table):
     rows=r['data'];groups=table.get('parameters',{}).get('group_by',[])
     if len(rows)==1:
         values=[f"{_md(c)}: {number(rows[0][c])}{' '+_md(r['units'][c]) if r.get('units',{}).get(c) else ''}" for c in r['columns']]
-        return values[0]+'.' if len(values)==1 else '**Calculated values**\n\n'+'\n'.join('- '+v for v in values)
+        text=values[0]+'.' if len(values)==1 else '**Calculated values**\n\n'+'\n'.join('- '+v for v in values)
+        observations=r.get('source_observation_count')
+        if type(observations) is int:
+            for c, spec in r.get('measure_provenance',{}).items():
+                counted=rows[0].get(c)
+                if (spec.get('operation')=='count' and not spec.get('transform') and type(counted) is int
+                        and 0 <= counted < observations):
+                    text+=f"\n\n{_md(c)} excludes {observations-counted:,} rows with missing {_md(spec['source_column'])}."
+        return text
     total=r.get('result_scope',{}).get('full_group_count',len(rows))
     text=f"**{len(rows):,} of {total:,} result rows calculated**"
     if groups:text+='\n\nGrouped by '+', '.join(_md(g) for g in groups)+'.'

@@ -74,7 +74,11 @@ def list_saved_analyses(project_id: str, db: Session = Depends(get_db)):
         if metadata.get('analysis_deleted'):continue
         result = metadata.get("results")
         artifacts = metadata.get("artifacts", [])
-        if not artifacts and (not isinstance(result, dict) or not result.get("columns") or not isinstance(result.get("data"), list)):
+        package = metadata.get("analysis_package") or {}
+        summary = package.get('status') == 'complete' and any(
+            fact.get('kind') == 'statistics' and fact.get('statistics') for fact in package.get('facts', [])
+        )
+        if not summary and not artifacts and (not isinstance(result, dict) or not result.get("columns") or not isinstance(result.get("data"), list)):
             continue
         calculation = metadata.get("calculation") or {}
         step = next((
@@ -82,7 +86,7 @@ def list_saved_analyses(project_id: str, db: Session = Depends(get_db)):
             if step.get("status") == "succeeded" and (artifacts or step.get("tool") != "run_code" or (isinstance(result, dict) and result.get('analysis_kind') == 'correlation'))
         ), {})
         # Legacy statistics responses included the input rows, not a result table.
-        if not artifacts and step.get("tool") == "statistics" and step.get("parameters", {}).get("return_table") is not True:
+        if not summary and not artifacts and step.get("tool") == "statistics" and step.get("parameters", {}).get("return_table") is not True:
             continue
         snapshots.append({
             "id": message.id,
@@ -95,6 +99,7 @@ def list_saved_analyses(project_id: str, db: Session = Depends(get_db)):
             "calculation": calculation,
             'analysisPackage':metadata.get('analysis_package'),
             'analysisStatus':metadata.get('analysis_status'),
+            'verifiedSummary': bool(summary and not package.get('tables')),
         })
     return snapshots
 

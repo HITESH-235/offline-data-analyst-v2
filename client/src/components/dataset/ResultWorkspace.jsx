@@ -1,5 +1,6 @@
 import { Table2, ChartBar, CircleCheck, TriangleAlert, CircleX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
 import CalculationDetails from "../chat/CalculationDetails";
 import ResultTable from "../chat/ResultTable";
 import ChartArtifact from "./ChartArtifact";
@@ -82,12 +83,13 @@ export default function ResultWorkspace({ snapshot, onOpenResult }) {
       Analysis {pack.status.replaceAll('_', ' ')}
     </p>}
     {tables.length>1 && <label className="result-output-picker">Calculation output<select className="input-text" value={table?.id} onChange={e=>{setSelected(e.target.value);if(view==='Chart')setOpened(previous=>previous.includes(e.target.value)?previous:[...previous,e.target.value]);}}>{tables.map(t=><option key={t.id} value={t.id}>{t.label}{t.completion_status === "incomplete" ? " (incomplete)" : ""}</option>)}</select></label>}
-    <div className="workspace-toolbar result-toolbar" role="group" aria-label="Result view">
+    {snapshot.verifiedSummary && <div className="markdown-content"><ReactMarkdown>{snapshot.content}</ReactMarkdown></div>}
+    {!snapshot.verifiedSummary && <div className="workspace-toolbar result-toolbar" role="group" aria-label="Result view">
       {(table?(chartsAllowed?['Table','Chart']:['Table']):(chartsAllowed?['Chart']:[])).map(label=><button key={label} type="button" className={`btn ${activeView===label?'btn-primary':'btn-secondary'}`} aria-pressed={activeView===label} onClick={()=>{setView(label);if(label==='Chart'&&table)setOpened(previous=>previous.includes(table.id)?previous:[...previous,table.id]);}}>
         {label==='Table'?<Table2 size={14}/>:<ChartBar size={14}/>} {label}
       </button>)}
       <span className="result-dimensions">{table?`${table.result.data.length.toLocaleString()} rows / ${table.result.columns.length} columns`:`${artifacts.length} captured exports`}</span>
-    </div>
+    </div>}
     {pack?.ranking_expansion && <p role="status">
       Expanded to {pack.ranking_expansion.limit.toLocaleString()} requested groups · {pack.ranking_expansion.available_groups.toLocaleString()} groups available.
     </p>}

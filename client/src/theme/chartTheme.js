@@ -43,7 +43,9 @@ export function applyPlotTheme(figure, palette, { managed = false, revision, sou
     const kind = trace.type || 'scatter';
     trace.hoverlabel = { ...trace.hoverlabel, bgcolor: palette.hover, bordercolor: palette.axis,
       font: { ...trace.hoverlabel?.font, color: palette.hoverText } };
-    if (isCorrelation(trace, sourceLayout || layout)) {
+    const colorAxis = (sourceLayout || layout)[trace.coloraxis];
+    const explicitScale = trace.colorscale ?? colorAxis?.colorscale;
+    if (isCorrelation(trace, sourceLayout || layout) && (managed || !explicitScale)) {
       const colorscale = [[0, palette.negative], [.5, palette.neutral], [1, palette.positive]];
       Object.assign(trace, { zmin: -1, zmax: 1, zmid: 0, zauto: false,
         colorscale,
