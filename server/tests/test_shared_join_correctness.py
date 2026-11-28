@@ -330,6 +330,76 @@ class SharedJoinCorrectness(Offline):
         self.assertEqual(empty['results']['data'], [{'Total':None}])
         self.assertEqual(empty['results']['join_evidence']['sources'][child]['unmatched_sha256'], digest([3]))
 
+    def test_joined_numeric_predicates_match_exact_sqlite_contributing_rows(self):
+        name = 'precise.sqlite'
+        parent, child = (f'{name}::{table}' for table in ('bins', 'readings'))
+        keys = [edge(name, 'readings', 'ref', 'bins', 'code')]
+        self.register_sources(keys, {parent:['code'],
+                                     child:['id','ref','integer_value','real_value','amount']})
+        boundary = 2**53
+        with sqlite3.connect(self.root / name) as sql:
+            sql.executescript("""
+                CREATE TABLE bins(code INTEGER PRIMARY KEY);
+                CREATE TABLE readings(id INTEGER PRIMARY KEY, ref INTEGER REFERENCES bins(code),
+                    integer_value INTEGER, real_value REAL, amount INTEGER);
+                INSERT INTO bins VALUES(1);
+                INSERT INTO readings VALUES
+                    (1,1,9007199254740992,9007199254740992.0,7),
+                    (2,1,9007199254740993,9007199254740992.0,13),
+                    (3,99,9007199254740993,9007199254740992.0,17),
+                    (4,1,NULL,9007199254740992.0,19),
+                    (5,1,-9007199254740993,-9007199254740992.0,23),
+                    (6,1,9223372036854775807,9223372036854775808.0,29),
+                    (7,1,42,NULL,31);
+            """)
+            cases = [
+                ('integer_value','==',{'value':float(boundary)},'integer_value=?',(float(boundary),)),
+                ('integer_value','!=',{'value':float(boundary)},'integer_value!=?',(float(boundary),)),
+                ('integer_value','==',{'value':float(2**63)},'integer_value=?',(float(2**63),)),
+                ('real_value','==',{'value':boundary+1},'real_value=?',(boundary+1,)),
+                ('integer_value','in',{'value':[boundary+1]},'integer_value IN (?)',(boundary+1,)),
+                ('integer_value','in',{'value':[float(boundary),-boundary-1]},
+                 'integer_value IN (?,?)',(float(boundary),-boundary-1)),
+                ('real_value','in',{'value':[boundary+1,float(-boundary)]},
+                 'real_value IN (?,?)',(boundary+1,float(-boundary))),
+                ('integer_value','>',{'value':41.5},'integer_value>?',(41.5,)),
+                ('integer_value','==',{'value_column':'real_value'},'integer_value=real_value',()),
+                ('integer_value','>',{'value_column':'real_value'},'integer_value>real_value',()),
+                ('real_value','>',{'value_column':'integer_value'},'real_value>integer_value',()),
+            ]
+            measure = {'id':'sum','column':'amount','operation':'sum','label':'Amount'}
+            for column, operator, operand, expression, values in cases:
+                with self.subTest(column=column, operator=operator, operand=operand):
+                    eligible = [row[0] for row in sql.execute(f'SELECT id FROM readings WHERE {expression}', values)]
+                    rows = sql.execute(f'SELECT id,amount FROM readings JOIN bins ON ref=code WHERE {expression}',
+                                       values).fetchall()
+                    contributors = [ident for ident, _ in rows]
+                    excluded = set(eligible) - set(contributors)
+                    predicate = dict(column=column, operator=operator, value_type='number', **operand)
+                    params = {'measures':[measure], 'filters':[predicate]}
+                    if excluded:
+                        self.assert_rejected(self.send([child,parent], keys, params, chart='disabled'), 'drop 1 eligible')
+                    result = self.send([child,parent], keys, params, chart='disabled',
+                                       mode='matched_only' if excluded else 'retain')
+                    self.assertEqual(result['analysis_status'], 'complete', result['content'])
+                    native = result['results']
+                    self.assertEqual(native['data'], [{'Amount':sum(amount for _, amount in rows) if rows else None}])
+                    proof = native['join_evidence']
+                    self.assertEqual(proof['sources'][child]['eligible_sha256'], digest(eligible))
+                    self.assertEqual(proof['sources'][child]['unmatched_sha256'], digest(excluded))
+                    self.assertEqual(proof['measures']['Amount'][child],
+                                     {'count':len(contributors), 'sha256':digest(contributors)})
+
+            comparison = {'column':'integer_value','operator':'>','value_column':'real_value','value_type':'number'}
+            expected = [row[0] for row in sql.execute('SELECT id FROM readings JOIN bins ON ref=code '
+                                                     'WHERE integer_value>real_value')]
+        result = self.send([child,parent], keys, comparison, mode='matched_only',
+                           kind='comparison_summary', chart='disabled')
+        self.assertEqual(result['analysis_status'], 'complete', result['content'])
+        self.assertEqual(expected, [2])
+        self.assertEqual(result['results']['join_evidence']['measures']['matched'][child],
+                         {'count':1, 'sha256':digest(expected)})
+
     def register_sources(self, keys, columns):
         self.catalog['relationships'] += keys
         for table, names in columns.items():
