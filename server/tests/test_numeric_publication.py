@@ -370,6 +370,48 @@ class NumericPublication(Offline):
         self.assertEqual(result['results']['comparison_audit']['matched_count'],expected)
         self.assertEqual(self.saved_table(result)['units'],{'Matched Percentage':'%'})
 
+    def test_calendar_rejects_unverifiable_composite_unit_after_scope_approval(self):
+        with sqlite3.connect(self.database) as sql:
+            sql.execute('ALTER TABLE lots ADD COLUMN weight2 INTEGER')
+            sql.execute('UPDATE lots SET weight2=weight')
+        profile=self.profiles[self.source]
+        profile['columns'].append('weight2')
+        profile['documented_semantics']['units']['weight2']='kg'
+        metric={'name':'Squared weight','aggregation':'sum','unit':'L',
+                'expression':{'op':'multiply','args':[{'column':'weight'},{'column':'weight2'}]}}
+        calendar={'date_column':'day','years':[2025],'grain':'year','metric':metric}
+        plan={'source':{'tables':[self.source]},'outputs':[{'id':'report','kind':'calendar_aggregate',
+               'parameters':calendar}],'chart_scope':{'preference':'required'}}
+
+        pending=self.send(plan,'Report summed weight times weight2 for 2025 in liters, with a chart.')
+        self.assertEqual(pending['analysis_status'],'clarification')
+        self.assertFalse(pending.get('analysis_package',{}).get('charts'))
+        rejected=self.choose(pending)
+        self.reject(rejected,'composite unit')
+        self.assertFalse(rejected.get('analysis_package',{}).get('charts'))
+        with Session(self.engine) as db:
+            self.assertEqual(list_saved_analyses('m2',db),[])
+        profile['documented_semantics']['units'].pop('weight2')
+        missing_docs=self.choose(self.send(plan,'Report the calculated result in liters.'))
+        self.reject(missing_docs,'Scope confirmation does not establish a formula output unit')
+        self.assertFalse(missing_docs.get('analysis_package',{}).get('charts'))
+        profile['documented_semantics']['units']['weight2']='kg'
+        with Session(self.engine) as db, self.assertRaises(HTTPException) as error:
+            execute_analysis_plan({'dataset_id':self.source,'plan':{'calendar_aggregate':calendar}},db)
+        self.assertEqual(error.exception.status_code,400)
+        self.assertIn('composite unit',error.exception.detail)
+        from app.analysis.source_units import bind_units
+
+        # The staged comparison uses the same expression checker on its
+        # observations table, independent of the selected population table.
+        source={'tables':['population','observations']}
+        catalog={'observations':profile}
+        parameters={'population_table':'population','observations_table':'observations',
+                    'measurement':{**metric,'aggregation':'mean'},
+                    'comparison':{'column':'actual','value_column':'expected','value_type':'date'}}
+        with self.assertRaisesRegex(ValueError,'composite unit'):
+            bind_units('entity_comparison',parameters,source,catalog,user_authority='confirmed_choice')
+
     def test_raw_planner_json_rejects_unrepresentable_decimals_for_csv_and_json(self):
         from app.analysis.json_numbers import loads
         from fastapi import FastAPI

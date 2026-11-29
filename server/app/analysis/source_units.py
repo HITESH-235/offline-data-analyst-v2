@@ -103,6 +103,12 @@ def bind_units(kind, parameters, source, catalog, *, origins=None, user_authorit
         if kind in {'calendar_aggregate','entity_comparison'} and fields.get('expression'):
             expression_table = bound.get('observations_table', table)
             unit = _check_expression_units(fields['expression'], lambda column: column_unit(column, expression_table))
+            expression = fields['expression']
+            if ('op' in expression and unit is None and stated and user_authority=='confirmed_choice'):
+                raise ValueError(
+                    f'Requested unit {stated!r} cannot be established from the documented formula operands. '
+                    'Scope confirmation does not establish a formula output unit or conversion.'
+                )
         if divisor is not None:
             if not user_authority or len(sources)!=1:
                 raise ValueError('Conversion needs a user-authorized divisor and an exact source column.')
@@ -141,6 +147,14 @@ def _check_expression_units(node, column_unit):
         if len(known)>1:
             raise ValueError('An additive calculation has incompatible documented operand units.')
         return units[0] if all(unit==units[0] for unit in units) else None
+    if node['op']=='multiply':
+        dimensional = [unit for unit in units if unit not in (None,'dimensionless')]
+        if len(dimensional)>1:
+            # Composite dimensions are not currently representable as a verified
+            # result unit. Do not treat that as missing documentation that a
+            # scope-confirmation click could fill in.
+            raise ValueError('Formula produces a composite unit from multiple documented dimensional operands; '
+                             'this result unit cannot be verified by the current contract.')
     dimensional = [unit for unit in units if unit!='dimensionless']
     return dimensional[0] if len(dimensional)==1 else 'dimensionless' if not dimensional else None
 
