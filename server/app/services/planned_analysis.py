@@ -32,9 +32,9 @@ def validate_columns(kind,p,source,catalog):
     elif kind in {'statistics','correlation'}:needed.update(p.get('columns') or [])
     if needed-available:raise ContractError('$.analysis_plan.parameters','unknown source columns: '+', '.join(sorted(needed-available)))
 
-def run(plan,db,emit):
+def run(plan,db,emit,*,user_authority=None):
     from app.services.ranking_source import is_ranking, source_version
-    from app.analysis.aggregate_specification import bind_documented_units
+    from app.analysis.source_units import bind_units
     from app.analysis.joined_aggregation import JoinedGrainError
     from app.services.analysis_package import OutputAccumulator
     outputs=OutputAccumulator();steps=[]
@@ -103,19 +103,17 @@ def run(plan,db,emit):
                 if joined:
                     params=frame.bind(out['kind'],params)
                     out['parameters']=params
-                if out['kind']=='aggregation':
-                    if joined:
-                        origins=frame.origins
-                    else:
-                        table, = source['tables']
-                        origins={m['column']: (table, m['column']) for m in params['measures']}
-                    params=bind_documented_units(params,origins,catalog)
-                if joined or out['kind']=='aggregation':
-                    step['parameters']=params
-                    contract['outputs'][i]['parameters']=params
+                params, units = bind_units(out['kind'],params,source,catalog,
+                                           origins=frame.origins if joined else None,user_authority=user_authority)
+                step['parameters']=params
+                contract['outputs'][i]['parameters']=params
             with phase('calculation',out['id']) as calculation_timing:
                 result=execute(out['kind'],params,frame)
             with phase('output_verification',out['id']) as verification_timing:
+                if units:
+                    from app.analysis.operations import stamp
+                    result['unit_evidence']=units
+                    stamp(out['kind'],params,result)
                 if version and version == source_version(source,MetadataService.get_catalog_index().get('tables',{})):
                     from app.analysis.operations import stamp
                     result['ranking_source_version'] = version
@@ -128,7 +126,8 @@ def run(plan,db,emit):
             if isinstance(error, JoinedGrainError):
                 raise UnsupportedOperation(
                     'The current join would inflate at least one measure. No partial report was published. '
-                    + str(error)
+                    + str(error) +
+                    ' To retain unmatched parent rows, total each supported child source separately in a staged entity report.'
                 ) from None
             if joined:
                 raise UnsupportedOperation('The joined calculation could not verify its requested population or values: ' + str(error)) from None

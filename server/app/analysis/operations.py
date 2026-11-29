@@ -463,7 +463,7 @@ def covers_constraints(kind, parameters, spec):
     return True
 
 def result_digest(result):
-    payload={k:result.get(k) for k in ('columns','data','row_count','units','analysis_context','measure_provenance','result_scope','source_observation_count','comparison_audit','correlation','statistics','group_populations','visualization_blueprint','entity_audit','entity_rollup_audit','ranking_source_version','join_evidence') if k in result}
+    payload={k:result.get(k) for k in ('columns','data','row_count','units','unit_evidence','analysis_context','measure_provenance','result_scope','source_observation_count','comparison_audit','correlation','statistics','group_populations','visualization_blueprint','entity_audit','entity_rollup_audit','ranking_source_version','join_evidence') if k in result}
     if 'category' in (result.get('calendar_chart') or {}):
         payload.update(calendar_chart=result['calendar_chart'],verification=result.get('verification'))
     return hashlib.sha256(json.dumps(payload,sort_keys=True,allow_nan=False).encode()).hexdigest()

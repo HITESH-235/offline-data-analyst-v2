@@ -63,10 +63,14 @@ class SandboxPopulationTest(unittest.TestCase):
      else:self.assertIn('population mismatch',r['error']);self.assertEqual(r['artifacts'],[])
     finally:SandboxRunner.cleanup(r)
  def test_export_bound_histogram_rejects_plausible_but_wrong_values(self):
+  from app.services.metadata_service import MetadataService
   code="summary=df.groupby('batch',as_index=False)['mass_g'].sum().rename(columns={'mass_g':'Batch mass'})\nanalysis_tables={'m':summary}\nanalysis_plans={'m':{'tool':'aggregation','parameters':"+repr(PARAMS)+"}}\nplt.hist([10.,50.])"
   with tempfile.TemporaryDirectory() as directory,patch.object(settings,'WORKSPACE_DIR',directory),patch.object(settings,'DATASETS_DIR',directory):
    frame().to_csv(Path(directory)/'fixture.csv',index=False)
-   r=SandboxRunner.run_code('fixture.csv',code,'chart')
+   catalog={'tables':{'fixture.csv':{'columns':['batch','mass_g'],
+                                    'documented_semantics':{'units':{'mass_g':'g'}}}}}
+   with patch.object(MetadataService,'get_catalog_index',return_value=catalog):
+    r=SandboxRunner.run_code('fixture.csv',code,'chart')
    try:self.assertFalse(r['success']);self.assertIn('population mismatch',r['error'])
    finally:SandboxRunner.cleanup(r)
 

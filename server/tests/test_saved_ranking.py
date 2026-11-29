@@ -72,7 +72,8 @@ class SavedRankingTest(Offline):
 
     def send(self, source):
         with Session(self.engine) as db, patch('app.llm.client.OllamaClient.call_model',return_value=json.dumps(self.drafts[source])) as model:
-            result,failed=process_chat_message(ChatRequest(project_id='p',dataset_id=source,message='Rank the first five groups.'),db,lambda _:None)
+            result,failed=process_chat_message(ChatRequest(project_id='p',dataset_id=source,message='Rank the first five groups.',
+                authorized_analysis=self.drafts[source]['analysis_plan']),db,lambda _:None)
         self.assertFalse(failed,result['content'])
         model.assert_called_once()
         return result
@@ -137,10 +138,10 @@ class SavedRankingTest(Offline):
         release, finished=threading.Event(), threading.Event()
         from app.services.saved_ranking import run
 
-        def slow(*args):
+        def slow(*args,**kwargs):
             try:
                 release.wait(2)
-                return run(*args)
+                return run(*args,**kwargs)
             finally:
                 finished.set()
 

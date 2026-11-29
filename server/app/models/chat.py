@@ -38,6 +38,7 @@ class ChatRequest(BaseModel): # used when user sends chat message (to backend)
     project_id: str
     dataset_id: str
     message: str
+    authorized_analysis: Optional[Dict[str, Any]] = None
 
 class ClarificationSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")

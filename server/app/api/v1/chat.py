@@ -186,6 +186,7 @@ def process_chat_message(request, db, emit):
             raise HTTPException(400, 'That option is not part of the pending clarification.')
         user_msg = request.option_id
         question = state['question']
+        dataset_id = state.get('dataset_id')
     else:
         dataset_id = request.dataset_id
         user_msg = question = request.message
@@ -219,10 +220,12 @@ def process_chat_message(request, db, emit):
     if control: control.data["planner_diagnostics"] = planner_diagnostics
     requested_analysis=None
     measure_choice=None
+    scope_authority=None
     try:
         from app.analysis.operations import validate_plan
         from app.services.analysis_context import load_context
         from app.services.planned_analysis import run, validate_context
+        from app.services.publication_scope import needs_confirmation, proposal, require_custom_scope, verify_client_plan
 
         if selection:
             history = None
@@ -246,6 +249,9 @@ def process_chat_message(request, db, emit):
             requested_analysis,clarification_text,state=resolve_clarification(plan_response,history,user_msg,dataset_id)
             if requested_analysis and measure_choice:
                 question = measure_choice['question']
+                choice = (plan_response.get('clarification_reply') or {}).get('choice')
+                if choice in measure_choice.get('disclosed_choices',[]):
+                    scope_authority='resolved_choice_reply'
             if not requested_analysis:
                 measure_choice=state
             action='standalone' if requested_analysis else 'clarify'
@@ -261,13 +267,29 @@ def process_chat_message(request, db, emit):
             if not requested_analysis:
                 from app.services.request_requirements import RequestIncomplete
                 raise RequestIncomplete('No complete typed analysis plan was provided. No substitute calculation was run.')
+            baseline=None
+            reference=None
             if action=='inherit':
+                from app.services.output_identity import referenced_spec
                 reference=plan_response.get('reference_message_id')
                 validate_context(requested_analysis,history,reference=reference,changed_fields=plan_response.get('changed_fields',[]))
+                baseline=referenced_spec(history,reference)
                 context_resolution={'reference_message_id':reference,
                     'updated_fields':plan_response.get('changed_fields',[])}
-            agent_result,completion_contract=run(requested_analysis,db,emit)
-            agent_result['analysis_plan']=requested_analysis
+            if selection:
+                if state.get('kind')=='analysis_scope' or request.option_id in state.get('disclosed_choices',[]):
+                    scope_authority='confirmed_choice'
+            elif request.authorized_analysis is not None:
+                verify_client_plan(requested_analysis,request.authorized_analysis,history=history,reference=reference)
+                scope_authority='structured_request'
+            if (not scope_authority and needs_confirmation(requested_analysis,dataset_id,baseline)):
+                clarification_text,measure_choice=proposal(requested_analysis,question,dataset_id)
+                agent_result={'type':'text','content':clarification_text,
+                              'clarification_required':True,'analysis_status':'clarification'}
+            else:
+                agent_result,completion_contract=run(requested_analysis,db,emit,user_authority=scope_authority)
+                agent_result['analysis_plan']=requested_analysis
+                agent_result['scope_authority']=scope_authority or ('saved_baseline' if baseline else 'model_interpretation')
         else:
             # Conversation and custom Python never substitute for a missing
             # deterministic plan. Python keeps its independent export verifier.
@@ -275,6 +297,7 @@ def process_chat_message(request, db, emit):
                 from app.services.request_requirements import validate_structured_plan
                 completion_contract=plan_response.get('request_requirements')
                 validate_structured_plan(plan_response,completion_contract or {})
+                require_custom_scope(completion_contract or {},dataset_id)
             agent_result=Agent.run(user_query=user_msg,intent=intent,profile=profile,
                 dataset_id=dataset_id,project_id=project_id,db=db,max_turns=5,emit=emit,
                 **({"completion_contract":completion_contract} if completion_contract else {}))

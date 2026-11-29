@@ -53,7 +53,9 @@ def expand(request, db, emit):
     }}
     try:
         plan = validate_plan(envelope)['analysis_plan']
-        raw, contract = run(plan, db, emit)
+        authority = next((unit.get('authority') for unit in (result.get('unit_evidence') or {}).values()
+                          if unit.get('basis')=='explicit_user'),None)
+        raw, contract = run(plan, db, emit,user_authority=authority)
     except ValueError as error:
         raise HTTPException(409, 'The saved ranking no longer validates: ' + str(error)) from None
     raw['analysis_plan'] = plan

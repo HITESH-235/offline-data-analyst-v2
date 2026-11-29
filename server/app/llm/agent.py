@@ -431,7 +431,7 @@ def _execute_tool(
     """
 
     # Every built-in operation uses the shared typed registry and executor.
-    from app.analysis.operations import REGISTRY,execute
+    from app.analysis.operations import REGISTRY,execute,stamp,validate
     if tool_name in REGISTRY:
         try:
             from app.sandbox.source import SingleSourceInput, verified_frame
@@ -441,7 +441,16 @@ def _execute_tool(
                 dataset=DatasetManager.get_dataset(db,dataset_id)
                 if not dataset:raise ValueError('Dataset not found.')
                 frame=DatasetManager.load_dataset_dataframe(dataset)
-            results=execute(tool_name,parameters,frame)
+            from app.analysis.source_units import bind_units
+            from app.services.publication_scope import require_custom_scope
+            typed=validate(tool_name,parameters)
+            require_custom_scope({'outputs':[{'kind':tool_name,'parameters':typed}]},dataset_id)
+            bound,units=bind_units(tool_name,typed,{'tables':[dataset_id]},
+                                   MetadataService.get_catalog_index().get('tables',{}))
+            results=execute(tool_name,bound,frame)
+            if units:
+                results['unit_evidence']=units
+                stamp(tool_name,typed,results)
             return _summarize_results(results),results
         except Exception as error:
             message=f"Tool '{tool_name}' failed: {error}"

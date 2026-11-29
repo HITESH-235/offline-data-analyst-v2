@@ -38,7 +38,7 @@ class DocumentedAggregateUnitsTest(Offline):
         }}
         with patch('app.llm.client.OllamaClient.call_model', return_value=json.dumps(plan)) as model:
             result, _ = process_chat_message(ChatRequest(project_id='units', dataset_id=source['tables'][0],
-                                                         message=message), self.db, lambda _: None)
+                                                         message=message,authorized_analysis=plan['analysis_plan']), self.db, lambda _: None)
         model.assert_called_once()
         return result
 

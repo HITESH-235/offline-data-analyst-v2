@@ -99,7 +99,8 @@ class RequestPaths(Offline):
   self.db.add(DBProject(id='neutral',name='Neutral'));self.db.commit()
  def send(self,question,source,plan):
   with patch('app.llm.client.OllamaClient.call_model',return_value=json.dumps(plan)) as model:
-   result,failed=process_chat_message(ChatRequest(project_id='neutral',dataset_id=source,message=question),self.db,lambda _:None)
+   result,failed=process_chat_message(ChatRequest(project_id='neutral',dataset_id=source,message=question,
+       authorized_analysis=plan.get('analysis_plan')),self.db,lambda _:None)
   model.assert_called_once()
   return result,failed
  def test_selected_population_and_intentional_switch_with_equal_counts(self):
@@ -114,7 +115,8 @@ class RequestPaths(Offline):
     'outputs':[{'kind':'aggregation','parameters':{'measures':[
      {'id':'n','column':'reading','operation':'count','label':'Readings'}]}}]}}
    with patch('app.llm.client.OllamaClient.call_model',return_value=json.dumps(plan)) as model:
-    result,failed=process_chat_message(ChatRequest(project_id='neutral',dataset_id='selected.csv',message=question),self.db,lambda _:None)
+    result,failed=process_chat_message(ChatRequest(project_id='neutral',dataset_id='selected.csv',message=question,
+        authorized_analysis=plan['analysis_plan']),self.db,lambda _:None)
    model.assert_called_once()
    prompt=model.call_args.kwargs['prompt']
    self.assertIn('Default source: {"tables":["selected.csv"]}',prompt)

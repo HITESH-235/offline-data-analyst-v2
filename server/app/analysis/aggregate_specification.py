@@ -3,8 +3,6 @@ import copy
 import re
 import hashlib
 
-from app.analysis.source_units import documented_unit
-
 
 def from_legacy(value):
     from app.analysis.operations import ContractError
@@ -66,26 +64,3 @@ def kernel(parameters):
         return {**node,**({'args':[expression(arg) for arg in node['args']]} if 'args' in node else {})}
     for derived in p.get('derived_measures',[]):derived['expression']=expression(derived['expression'])
     return p
-
-
-def bind_documented_units(parameters, origins, catalog):
-    """Bind units on execution parameters using proven input-column origins."""
-    resolved = copy.deepcopy(parameters)
-    for measure in resolved['measures']:
-        if measure['operation'] not in {'sum', 'mean', 'min', 'max'} or 'divide_by' in measure:
-            continue
-        origin = origins.get(measure['column'])
-        if origin is None:
-            continue
-        table, column = origin
-        documented = documented_unit(catalog, table, column)
-        if documented is None:
-            continue
-        requested = measure.get('unit', '').strip()
-        if requested and requested != documented:
-            raise ValueError(
-                f'Requested unit {requested!r} conflicts with the documented unit {documented!r} '
-                f'for {table}.{column}. Specify a conversion to change the unit.'
-            )
-        measure['unit'] = documented
-    return resolved

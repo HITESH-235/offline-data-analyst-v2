@@ -102,7 +102,8 @@ class SharedJoinCorrectness(Offline):
         draft={'intent':'SIMPLE','analysis_plan':{'source':{'tables':[tables[0]]} if override else source,
             'outputs':[output],'chart_scope':{'preference':chart}}}
         with Session(self.engine) as db, patch('app.llm.client.OllamaClient.call_model',return_value=json.dumps(draft)) as planner:
-            result, _=process_chat_message(ChatRequest(project_id='audit',dataset_id=tables[0],message='Run the requested calculation.'),db,lambda _:None)
+            result, _=process_chat_message(ChatRequest(project_id='audit',dataset_id=tables[0],
+                message='Run the requested calculation.',authorized_analysis=draft['analysis_plan']),db,lambda _:None)
         self.assertEqual(planner.call_count,calls)
         return result
 

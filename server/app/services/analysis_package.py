@@ -363,6 +363,8 @@ def finalize(raw,question,project_id,package_id,contract=None,*,request_requirem
              'charts':charts,'facts':[_facts(t) for t in tables]+[{'kind':'statistics','statistics':o['result']['statistics']} for o in completed_observations],
              'interpretation':[], 'provenance':raw.get('calculation') or {'steps':[]},
              'chart_scope':(contract or {}).get('chart_scope',{})}
+    if raw.get('scope_authority'):
+        package['scope_authority']=raw['scope_authority']
     package['presentation']=disposition(tables,charts,table_requested=table_requested,table_in_chat=bool(presentation.get('table_in_chat')))
     if len(json.dumps(package,allow_nan=False).encode())+len(json.dumps(tables[0]['result']).encode() if tables else b'')>7*1024*1024:
         package.update(status='incomplete',tables=[],charts=[],incomplete_reasons=reasons+['Result exceeds the saved analysis size limit; it was not silently truncated.'])

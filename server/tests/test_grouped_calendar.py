@@ -71,7 +71,8 @@ class GroupedCalendarTest(Offline):
         with Session(self.engine) as db, patch('app.llm.client.OllamaClient.call_model',
                                                 return_value=json.dumps(draft)) as model:
             response, _ = process_chat_message(ChatRequest(project_id='test', dataset_id=source,
-                                                          message='Generate the selected time report.'), db, lambda _: None)
+                                                          message='Generate the selected time report.',
+                                                          authorized_analysis=draft['analysis_plan']), db, lambda _: None)
         model.assert_called_once()
         return response
 

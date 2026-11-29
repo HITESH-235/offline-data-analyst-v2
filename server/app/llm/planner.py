@@ -29,9 +29,11 @@ class QueryPlanner:
         history = planner_history(analysis_context or {'recent_successes': []})
         from app.services.measure_clarification import pending_choice
         pending = pending_choice(history)
+        if pending and pending.get('kind')=='analysis_scope':
+            history['unresolved_request'] = {'question':pending['question'],'scope_confirmation_pending':True}
+            pending = None
         if pending:
             # The backend keeps the full plans. The model only resolves the choice.
-            unresolved = history['unresolved_request']
             history['unresolved_request'] = {
                 'question': pending['question'],
                 'measure_choices': list(pending['options']),

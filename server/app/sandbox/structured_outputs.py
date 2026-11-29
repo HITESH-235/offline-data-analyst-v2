@@ -23,8 +23,21 @@ def verify_exports(exports,source):
         if nested is not None and (not isinstance(nested, dict) or nested.get('tables') != [source.dataset_id]
                                    or nested.get('join_keys') or nested.get('population')):
             raise ValueError('Custom export source contradicts the verified single-source input.')
-        expected=execute(tool,p,frame)
+        from app.analysis.operations import stamp, validate
+        from app.analysis.source_units import bind_units
+        from app.services.metadata_service import MetadataService
+        from app.services.publication_scope import require_custom_scope
+        p = validate(tool,p)
+        require_custom_scope({'outputs':[{'kind':tool,'parameters':p}]},source.dataset_id)
+        bound, units = bind_units(tool,p,{'tables':[source.dataset_id]},
+                                  MetadataService.get_catalog_index().get('tables',{}))
+        expected=execute(tool,bound,frame)
+        if units:
+            expected['unit_evidence']=units
+            stamp(tool,p,expected)
         actual=export['result'];validate_table(actual)
+        if 'units' in actual and actual['units']!=expected.get('units',{}):
+            raise ValueError('Python output units differ from canonical output.')
         if actual['columns']!=expected['columns'] or len(actual['data'])!=len(expected['data']):raise ValueError('Python table shape differs from its declared calculation.')
         for left,right in zip(actual['data'],expected['data']):
             for col in expected['columns']:

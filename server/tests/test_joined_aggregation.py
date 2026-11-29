@@ -79,7 +79,8 @@ class JoinedAggregationTest(unittest.TestCase):
             'chart_scope': {'preference': 'required' if group else 'automatic'}}}
         with patch('app.llm.client.OllamaClient.call_model', return_value=json.dumps(plan)) as model:
             result, failed = process_chat_message(
-                ChatRequest(project_id='join-audit', dataset_id=source['tables'][0], message='Calculate the requested totals.'),
+                ChatRequest(project_id='join-audit', dataset_id=source['tables'][0], message='Calculate the requested totals.',
+                            authorized_analysis=plan['analysis_plan']),
                 self.db, lambda _: None)
         model.assert_called_once()
         return result, failed
@@ -196,7 +197,7 @@ class JoinedAggregationTest(unittest.TestCase):
         with patch('app.llm.client.OllamaClient.call_model', return_value=json.dumps(plan)):
             result, failed = process_chat_message(
                 ChatRequest(project_id='join-audit', dataset_id='subscriptions.sqlite::collections',
-                            message='Count member.'), self.db, lambda _: None)
+                            message='Count member.',authorized_analysis=plan['analysis_plan']), self.db, lambda _: None)
         self.assertTrue(failed, result)
         self.assertIn('Join repeats contributing rows', result['content'])
         self.assertEqual(result.get('analysis_package', {}).get('tables', []), [])

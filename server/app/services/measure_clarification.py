@@ -20,7 +20,7 @@ def choice_payload(message_id, state):
     return {
         'id': message_id,
         **({'dataset_id': state['dataset_id']} if state.get('dataset_id') else {}),
-        'options': [{'id': field, 'label': field} for field in state['options']],
+        'options': [{'id': field, 'label': state.get('labels',{}).get(field,field)} for field in state['options']],
     }
 
 
@@ -116,6 +116,8 @@ def resolve_clarification(envelope, history, question, dataset_id=None):
     """Return a locked plan or a text response and the state to persist."""
     previous = pending_choice(history)
     reply = envelope.get('clarification_reply')
+    if previous and previous.get('kind')=='analysis_scope' and (reply is not None or envelope.get('context_action')!='standalone'):
+        return None, 'Use the saved confirmation button to run the proposed calculation.', previous
     if reply is not None or (previous and envelope.get('context_action') != 'standalone'):
         reply = reply or {}
         option = reply.get('choice')
@@ -138,4 +140,14 @@ def resolve_clarification(envelope, history, question, dataset_id=None):
     prompt = envelope.get('clarification') if not state['prompts'] else None
     if not prompt or not all(field in prompt for field in state['options']):
         prompt = f'Which measure should this report use? Available measures: {fields}.'
+    if not state['prompts']:
+        from app.services.publication_scope import disclosure, needs_confirmation
+        scopes = [(name,disclosure(plan)) for name,plan in state['options'].items()
+                  if needs_confirmation(plan,state.get('dataset_id'))]
+        if scopes:
+            if sum(len(text) for _,text in scopes)>12000:
+                raise ValueError('The proposed choice scopes exceed the confirmation limit.')
+            prompt += '\n\nSelecting a measure also approves its proposed scope.\n\n' + '\n\n'.join(
+                f'**{name}**\n\n{text}' for name,text in scopes)
+            state = {**state,'disclosed_choices':[name for name,_ in scopes]}
     return None, prefix + prompt, {**state, 'prompts': state['prompts'] + 1}

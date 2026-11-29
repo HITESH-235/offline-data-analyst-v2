@@ -19,8 +19,29 @@ def execute_analysis_plan(
         raise HTTPException(status_code=400, detail="Missing dataset_id or plan in request.")
         
     try:
+        from app.analysis.operations import stamp, validate
         from app.analysis.checked_numeric import check_display_values
+        from app.analysis.source_units import bind_units
+        from app.services.metadata_service import MetadataService
+        evidence = {}
+        evidence_kind = None
+        plan = AnalysisEngine.normalize_plan(plan)
+        for kind in ('aggregation','calendar_aggregate','statistics'):
+            if kind in plan:
+                parameters = plan[kind]
+                if kind=='statistics' and isinstance(parameters,dict) and 'statistics' not in parameters:
+                    from app.analysis.statistics import DEFAULT_STATISTICS
+                    parameters = {**parameters,'statistics':list(DEFAULT_STATISTICS)}
+                plan[kind], units = bind_units(kind, validate(kind,parameters), {'tables':[dataset_id]},
+                    MetadataService.get_catalog_index().get('tables',{}), user_authority='structured_request')
+                if units:
+                    if evidence_kind:
+                        raise ValueError('Run unit-bearing calculations as separate typed operations.')
+                    evidence_kind, evidence = kind, units
         results = AnalysisEngine.execute_plan(db, dataset_id=dataset_id, plan=plan)
+        if evidence:
+            results['unit_evidence']=evidence
+            stamp(evidence_kind,plan[evidence_kind],results)
         for field in ('data','statistics','verification'):
             check_display_values(results.get(field))
         return results

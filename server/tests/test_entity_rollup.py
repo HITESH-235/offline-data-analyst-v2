@@ -129,16 +129,21 @@ class EntityRollupTest(unittest.TestCase):
               'chart_scope':{'preference':chart},'presentation':{'table_requested':True}}}
         with Session(self.engine) as db, patch('app.llm.client.OllamaClient.call_model',return_value=json.dumps(plan)) as model:
             result,failed=process_chat_message(ChatRequest(project_id='rollup',dataset_id=source['tables'][0],
-                                                           message=question),db,lambda *_:None)
+                                                           message=question,authorized_analysis=plan['analysis_plan']),db,lambda *_:None)
         return result,failed,model.call_count
 
     def assert_report(self, result, expected, params):
         self.assertEqual(result['analysis_status'],'complete',result['content'])
         package=result['analysis_package']; table,=package['tables']; native=table['result']
         self.assertEqual([tuple(row[c] for c in native['columns']) for row in native['data']],expected)
-        self.assertTrue(matches('entity_rollup',params,native))
+        self.assertTrue(matches('entity_rollup',table['parameters'],native))
         self.assertEqual(table['parameters'].get('filters',[]),params.get('filters',[]))
-        self.assertEqual(table['parameters']['children'],params['children'])
+        for actual, supplied in zip(table['parameters']['children'],params['children'],strict=True):
+            if supplied.get('unit') is None and actual.get('unit'):
+                proof=native['unit_evidence'][actual['label']]
+                self.assertEqual((proof['basis'],proof['unit']),('documentation',actual['unit']))
+            self.assertEqual({k:v for k,v in actual.items() if k!='unit'},
+                             {k:v for k,v in supplied.items() if k!='unit'})
         self.assertEqual(table['source']['tables'],[params['parent_table'],*(c['table'] for c in params['children'])])
         self.assertEqual(table['source']['join_keys'],[edge(c['table'],c['foreign_key'],params['parent_table'],params['entity_key'])
                                                        for c in params['children']])
@@ -297,7 +302,7 @@ class EntityRollupTest(unittest.TestCase):
         self.catalog['tables'][child['table']]['documented_semantics'] = {'units': {child['column']:'GBP'}}
         result, failed, _ = self.send(params)
         self.assertTrue(failed)
-        self.assertIn('source unit', result['content'])
+        self.assertIn('documented unit', result['content'])
         self.assertEqual(result['analysis_package']['tables'], [])
 
     def test_invalid_relationship_and_parent_grain_stop_publication(self):
