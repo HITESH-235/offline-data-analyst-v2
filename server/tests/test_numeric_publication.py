@@ -719,6 +719,64 @@ class NumericPublication(Offline):
             self.assertIn('display safely',result['error'])
         self.assertFalse(list(self.root.rglob('*.html')))
 
+    def test_sandbox_preserves_nullable_sqlite_integers_until_chart_validation(self):
+        import base64
+        from pathlib import Path
+
+        import numpy as np
+
+        from app.api.v1.projects import read_chart_artifact
+        from app.sandbox.runner import SandboxRunner
+
+        database = self.root/'amounts.sqlite'
+        source = 'amounts.sqlite::charges'
+        rows = [('east',9007199254740992),('west',9007199254740993),('north',None)]
+        query = 'SELECT label, amount, typeof(amount) FROM {} ORDER BY rowid'
+        expected = [(*row,kind) for row,kind in zip(rows,('integer','integer','null'),strict=True)]
+        with sqlite3.connect(database) as db:
+            db.execute('CREATE TABLE charges(label TEXT, amount INTEGER)')
+            db.executemany('INSERT INTO charges VALUES (?,?)',rows)
+            self.assertEqual(db.execute(query.format('charges')).fetchall(),expected)
+
+        chart = ('print(df["amount"].dtype, df["amount"].tolist())\n'
+                 'fig = px.bar(df.dropna(subset=["amount"]), x="label", y="amount")')
+        explicit_html = '\nfig.write_html("output_chart.html")'
+        for script in (chart, chart+explicit_html):
+            with self.subTest(explicit_html=script.endswith(explicit_html)):
+                result = SandboxRunner.run_code(source,script,'m2')
+                self.addCleanup(SandboxRunner.cleanup,result)
+                self.assertIn('Int64 [9007199254740992, 9007199254740993, <NA>]',result['stdout'])
+                self.assertFalse(result['success'],result)
+                self.assertIn('display safely',result['error'])
+                self.assertEqual(result['artifacts'],[])
+                temporary = Path(result['temp_dir'])
+                with sqlite3.connect(temporary/'analysis.db') as db:
+                    self.assertEqual(db.execute(query.format('analysis')).fetchall(),expected)
+                self.assertFalse(list(temporary.glob('*.html')))
+                self.assertFalse(list(temporary.glob('figure_*.json')))
+                self.assertFalse(list(self.root.rglob('*.artifact.json')))
+                self.assertFalse(list(self.root.rglob('*.html')))
+
+        with sqlite3.connect(database) as db:
+            db.executemany('UPDATE charges SET amount=? WHERE label=?',[(12,'east'),(19,'west')])
+        result = SandboxRunner.run_code(source,chart+explicit_html,'m2')
+        self.addCleanup(SandboxRunner.cleanup,result)
+        self.assertTrue(result['success'],result)
+        self.assertIn('Int64 [12, 19, <NA>]',result['stdout'])
+        artifact, = result['artifacts']
+        self.assertEqual(artifact['status'],'ready')
+        with Session(self.engine) as db:
+            figure = read_chart_artifact('m2',artifact['id'],'figure',db)
+            download = read_chart_artifact('m2',artifact['id'],'download',db)
+        self.assertTrue(Path(download.path).is_file())
+        trace, = json.loads(Path(figure.path).read_text())['data']
+        self.assertEqual(trace['x'],['east','west'])
+        values = trace['y']
+        if isinstance(values,dict):
+            values = np.frombuffer(base64.b64decode(values['bdata']),
+                                   dtype=np.dtype(values['dtype']).newbyteorder('<')).tolist()
+        self.assertEqual(values,[12,19])
+
     def test_direct_xlsx_keeps_text_cells_out_of_arithmetic(self):
         from openpyxl import Workbook, load_workbook
 

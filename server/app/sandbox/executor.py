@@ -19,14 +19,22 @@ def run_isolated(data_path: str, code_content: str, output_dir: str, table_name=
         elif data_path.endswith('.json'):
             df = pd.read_json(data_path)
         elif data_path.endswith('.db') or data_path.endswith('.sqlite'):
+            from contextlib import closing
             import sqlite3
             from pathlib import Path
-            if not table_name:raise ValueError('SQLite execution requires an explicit concrete table; no first-table fallback is supported.')
-            with sqlite3.connect(Path(data_path).resolve().as_uri()+'?mode=ro',uri=True) as conn:
+
+            from app.analysis.joined_aggregation import read_join_frame
+            from app.analysis.relationships import quote
+
+            if not table_name:
+                raise ValueError('SQLite execution requires an explicit concrete table; no first-table fallback is supported.')
+            with closing(sqlite3.connect(Path(data_path).resolve().as_uri()+'?mode=ro',uri=True)) as conn:
                 exists=conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table_name,)).fetchone()
-                if not exists:raise ValueError('Unknown SQLite table.')
-                quoted=table_name.replace('"','""')
-                df=pd.read_sql_query(f'SELECT * FROM "{quoted}"',conn)
+                if not exists:
+                    raise ValueError('Unknown SQLite table.')
+                # Infer nullable dtypes from the SQLite storage classes without
+                # letting a NULL first force large integers through float64.
+                df=read_join_frame(conn, f'SELECT * FROM {quote(table_name)}')
 
         else:
             raise ValueError("Unsupported data format.")
