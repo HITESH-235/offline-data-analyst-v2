@@ -546,6 +546,97 @@ class NumericPublication(Offline):
                     self.assertEqual(result['results']['data'],expected)
                     self.assertFalse(result.get('analysis_package',{}).get('charts'))
 
+    def test_file_numeric_predicates_match_sqlite_for_896_cases(self):
+        from app.analysis.filtering import filter_data
+        from app.services.dataset_manager import DatasetManager
+
+        boundary=2**53
+        rows=[(1,boundary+1,float(boundary),7),(2,42,42.5,13),(3,None,42.5,17),
+              (4,41,None,19),(5,boundary,float(boundary),23)]
+        literals=[-boundary-1,-boundary,-1,0,1,1.25,42,42.5,boundary-1,boundary,boundary+1,99]
+        columns=('id','ival','rval','amount')
+        cases=[]
+        for column in ('ival','rval'):
+            for operator in ('==','!=','>','>=','<','<='):
+                for literal in literals:
+                    expression=f'{column} {operator} ?'
+                    cases.append((column,operator,{'value':literal},expression,(literal,)))
+        for left,right in (('ival','rval'),('rval','ival')):
+            for operator in ('==','!=','>','>=','<','<='):
+                cases.append((left,operator,{'value_column':right},f'{left} {operator} {right}',()))
+        for column in ('ival','rval'):
+            for left in literals:
+                for right in literals:
+                    cases.append((column,'in',{'value':[left,right]},f'{column} IN (?,?)',(left,right)))
+            cases.append((column,'in',{'value':[]},'0',()))
+            cases.append((column,'in',{'value':[literals[0]]},f'{column} IN (?)',(literals[0],)))
+        self.assertEqual(len(cases),448)
+        total=0
+        with sqlite3.connect(':memory:') as sql:
+            sql.execute('CREATE TABLE readings(id INT, ival INT, rval REAL, amount INT)')
+            sql.executemany('INSERT INTO readings VALUES(?,?,?,?)',rows)
+            for name,contents in [
+                ('diff.csv',','.join(columns)+'\n'+'\n'.join(','.join(
+                    '' if item is None else str(item) for item in row) for row in rows)),
+                ('diff.json',json.dumps([dict(zip(columns,row)) for row in rows]))]:
+                (self.root/name).write_text(contents)
+                self.profiles[name]=self.catalog['tables'][name]={'columns':list(columns)}
+                frame=DatasetManager.load_dataset_dataframe(DatasetManager.get_dataset(None,name))
+                for column,operator,operand,expression,values in cases:
+                    expected=[item[0] for item in sql.execute(
+                        f'SELECT id FROM readings WHERE {expression} ORDER BY id',values)]
+                    predicate={'column':column,'operator':operator,'value_type':'number',**operand}
+                    actual=filter_data(frame,[predicate])['id'].tolist()
+                    self.assertEqual(actual,expected,(name,predicate,expected,actual))
+                    total+=1
+        self.assertEqual(total,896)
+
+    def test_ordinary_csv_decimals_correlate_and_all_null_numeric_filter_is_empty(self):
+        from app.analysis.correlation import compute_correlation
+        from app.analysis.filtering import filter_data
+        from app.services.dataset_manager import DatasetManager
+        import math
+
+        (self.root/'correlation.csv').write_text('x,y\n1,2\n1.5,3\n2,4\n,5\n')
+        frame=DatasetManager.load_dataset_dataframe(DatasetManager.get_dataset(None,'correlation.csv'))
+        self.assertEqual(frame['x'].tolist()[:3],[1,1.5,2])
+        self.profiles['correlation.csv']=self.catalog['tables']['correlation.csv']={'columns':['x','y']}
+        for columns in (['x','y'],None):
+            parameters={'columns':columns} if columns else {}
+            plan={'source':{'tables':['correlation.csv']},'outputs':[
+                {'id':'matrix','kind':'correlation','parameters':parameters}],
+                'chart_scope':{'preference':'required'}}
+            response=self.send(plan,selected='correlation.csv')
+            self.assertEqual(response['analysis_status'],'complete',response['content'])
+            result=self.saved_table(response)['correlation']
+            self.assertEqual(result['columns'],['x','y'])
+            self.assertEqual(result['source_observation_count'],4)
+            self.assertEqual(result['pair_observation_counts'],[[3,3],[3,4]])
+            self.assertTrue(math.isclose(result['matrix'][0][1],1.0,abs_tol=1e-12))
+
+        (self.root/'nulls.csv').write_text('reading,amount\n,4\n,8\n')
+        self.profiles['nulls.csv']=self.catalog['tables']['nulls.csv']={'columns':['reading','amount']}
+        nulls=DatasetManager.load_dataset_dataframe(DatasetManager.get_dataset(None,'nulls.csv'))
+        predicate={'column':'reading','operator':'==','value':1.25,'value_type':'number'}
+        selected=filter_data(nulls,[predicate])
+        self.assertEqual(selected.index.tolist(),[])
+        plan=self.aggregate('amount',source='nulls.csv',filters=[predicate])
+        pending=self.send(plan,'Sum amount where reading equals 1.25.',selected='nulls.csv')
+        result=self.choose(pending)
+        self.assertEqual(result['analysis_status'],'complete',result['content'])
+        self.assertEqual(result['results']['source_observation_count'],0)
+        self.assertEqual(result['results']['data'],[{'Value':None}])
+
+        (self.root/'numeric-text.csv').write_text('code,amount\n010,7\n20,11\nunknown,2\n')
+        text_frame=DatasetManager.load_dataset_dataframe(DatasetManager.get_dataset(None,'numeric-text.csv'))
+        with self.assertRaisesRegex(ValueError,'nonnumeric'):
+            compute_correlation(text_frame,columns=['code','amount'])
+        with Session(self.engine) as db, self.assertRaises(HTTPException) as error:
+            execute_analysis_plan({'dataset_id':'numeric-text.csv','plan':{'aggregation':{
+                'measures':[{'id':'code_total','column':'code','operation':'sum','label':'Code total'}]}}},db)
+        self.assertEqual(error.exception.status_code,400)
+        self.assertIn('Arithmetic requires numeric values',error.exception.detail)
+
     def test_direct_xlsx_keeps_text_cells_out_of_arithmetic(self):
         from openpyxl import Workbook, load_workbook
 

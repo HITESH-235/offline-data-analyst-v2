@@ -27,18 +27,30 @@ def validate_python_correlation(captures, source, request):
 def compute_correlation(df, method='pearson', columns=None):
     if method not in ('pearson', 'spearman'):
         raise ValueError('Correlation method must be pearson or spearman.')
+    def supported_numeric(series):
+        if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
+            return True
+        if not df.attrs.get('exact_file_values') or series.dtype.kind != 'O':
+            return False
+        values = series.dropna()
+        return bool(len(values)) and values.map(
+            lambda value: type(value) in (int, float) and
+            (type(value) is int or np.isfinite(value))
+        ).all()
+
     if columns is None:
-        columns = [column for column in df.select_dtypes(include=['number']).columns
-                   if not re.search(r'(?:^id$|id$|_id$)', str(column), re.I)]
+        columns = [column for column in df.columns
+                   if supported_numeric(df[column]) and
+                   not re.search(r'(?:^id$|id$|_id$)', str(column), re.I)]
     if not isinstance(columns, list) or len(columns) < 2 or len(set(columns)) != len(columns):
         raise ValueError('Correlation requires at least two distinct numeric column names in columns.')
     for column in columns:
-        if column not in df.columns or not pd.api.types.is_numeric_dtype(df[column]):
+        if column not in df.columns or not supported_numeric(df[column]):
             raise ValueError(f'Unknown or nonnumeric correlation column {column!r}.')
-    numeric = df[columns].replace([np.inf, -np.inf], np.nan)
     from app.analysis.checked_numeric import require_real_precision
     for column in columns:
-        require_real_precision(numeric[column])
+        require_real_precision(df[column])
+    numeric = df[columns].astype(float).replace([np.inf, -np.inf], np.nan)
     if len(numeric) < 2:
         raise ValueError('Correlation requires at least two source observations.')
     matrix = numeric.corr(method=method).astype(object)

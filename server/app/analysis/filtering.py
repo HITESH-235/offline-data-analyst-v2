@@ -77,12 +77,18 @@ def _numeric_columns(left, right, compare):
     return compare(left, right)
 
 
-def _numeric_column(df, series):
+def _numeric_column(df, series, *, explicitly_numeric=False):
     if is_numeric_dtype(series):
         return True
-    return (df.attrs.get('exact_file_values') and series.dtype.kind == 'O'
-            and series.dropna().map(
-                lambda item: type(item) is int or type(item) is float and math.isfinite(item)).all())
+    if not df.attrs.get('exact_file_values'):
+        return False
+    values = series.dropna()
+    if values.empty:
+        # An explicitly numeric predicate over an all-null file column has a
+        # well-defined empty population even when the reader inferred strings.
+        return explicitly_numeric
+    return (series.dtype.kind == 'O' and values.map(
+        lambda item: type(item) is int or type(item) is float and math.isfinite(item)).all())
 
 
 def _predicate(df, condition):
@@ -130,7 +136,7 @@ def _predicate(df, condition):
         if not all(isinstance(item, bool) for item in values) or operator not in ('==','!=','in'):
             raise ValueError('Boolean filters require boolean values and ==, !=, or in.')
     elif _numeric_column(df, series) or kind == 'number':
-        if not _numeric_column(df, series):
+        if not _numeric_column(df, series, explicitly_numeric=kind == 'number'):
             raise ValueError(f'Column {column!r} is not numeric.')
         if operator == 'contains' or not all(type(item) is int or (type(item) is float and math.isfinite(item))
                                              for item in values):
@@ -166,11 +172,14 @@ def column_comparison(df,condition):
     if kind=='date':
         a,b=parse_dates(a,left),parse_dates(b,right)
         if part=='date':a,b=a.dt.normalize(),b.dt.normalize()
-    elif kind in (None,'number') and _numeric_column(df, a) and _numeric_column(df, b):
+    elif (kind in (None, 'number') and _numeric_column(df, a, explicitly_numeric=kind == 'number')
+          and _numeric_column(df, b, explicitly_numeric=kind == 'number')):
         if part:raise ValueError('date_part requires value_type=date.')
     else:raise ValueError('Column references require numeric columns or explicit value_type=date. Strings remain literal values unless value_column is supplied.')
     compare = COMPARISONS[op]
     if kind != 'date' and (df.attrs.get('sqlite_join_values') or df.attrs.get('exact_file_values')):
+        if kind == 'number' and (not a.notna().any() or not b.notna().any()):
+            return pd.Series(False, index=df.index)
         mask = _numeric_columns(a, b, compare)
     else:
         mask = compare(a, b)
