@@ -13,6 +13,7 @@ CALCULATIONS=set(REGISTRY)-{'filtering','visualization'}
 
 
 def validate_table(result):
+    from app.analysis.checked_numeric import check_display_values
     if not isinstance(result,dict) or not isinstance(result.get('columns'),list) or not isinstance(result.get('data'),list):
         raise ValueError('A structured result requires columns and data rows.')
     columns=result['columns']
@@ -21,8 +22,7 @@ def validate_table(result):
     if result.get('row_count',len(result['data']))!=len(result['data']):raise ValueError('Result row_count does not match its data.')
     for row in result['data']:
         if not isinstance(row,dict) or set(row)!=set(columns):raise ValueError('Every result row must match its declared columns.')
-        for value in row.values():
-            if isinstance(value,float) and not math.isfinite(value):raise ValueError('Result values must be finite or null.')
+        check_display_values(row)
     json.dumps(result,allow_nan=False)
 
 

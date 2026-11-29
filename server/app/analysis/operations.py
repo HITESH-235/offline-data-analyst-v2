@@ -406,12 +406,9 @@ def output_contract(plan):
 def formula_identity(node):
     if not isinstance(node,dict):return node
     if set(node)=={'value'}:
-        v=node['value'];return {'value':int(v) if isinstance(v,(int,float)) and v==int(v) else v}
+        return {'value':node['value']}
     if 'op' not in node:return copy.deepcopy(node)
     args=[formula_identity(arg) for arg in node['args']]
-    if node['op'] in {'multiply','add'}:
-        args=[child for arg in args for child in (arg['args'] if isinstance(arg,dict) and arg.get('op')==node['op'] else [arg])]
-        args.sort(key=lambda arg:json.dumps(arg,sort_keys=True))
     return {'op':node['op'],'args':args}
 
 def canonical(kind,p):
@@ -472,6 +469,9 @@ def result_digest(result):
     return hashlib.sha256(json.dumps(payload,sort_keys=True,allow_nan=False).encode()).hexdigest()
 
 def stamp(kind,p,result):
+    from app.analysis.checked_numeric import check_display_values
+    for field in ('data','statistics','verification'):
+        check_display_values(result.get(field))
     result['operation_evidence']={'kind':kind,'parameters':canonical(kind,p),'result_sha256':result_digest(result)}
     return result
 

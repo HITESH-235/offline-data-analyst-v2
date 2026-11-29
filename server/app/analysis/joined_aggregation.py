@@ -12,6 +12,18 @@ class JoinedGrainError(ValueError):
     """A joined input repeats an observation at a required source grain."""
 
 
+def preserve_source_series(values, *, index=None, keep_object=False):
+    series = pd.Series(values, dtype=object, index=index)
+    if keep_object:
+        return series
+    types = {type(value) for value in values if value is not None and value is not pd.NA}
+    dtypes = {int: 'Int64', float: 'Float64', str: 'string', bool: 'boolean'}
+    dtype = dtypes.get(next(iter(types))) if len(types) == 1 else 'string' if not types else None
+    if dtype == 'Int64' and any(value < -(2**63) or value >= 2**63 for value in series.dropna()):
+        return series
+    return series.astype(dtype) if dtype else series
+
+
 def read_join_frame(conn, query, *, preserve_objects=()):
     """Build nullable arrays without pandas' SQL reader inferring SQLite types."""
     from app.services.request_control import checkpoint
@@ -23,16 +35,12 @@ def read_join_frame(conn, query, *, preserve_objects=()):
         checkpoint()
         for name, values in zip(names, zip(*rows)):
             data[name].extend(values)
-    dtypes = {int: 'Int64', float: 'Float64', str: 'string'}
     columns = {}
     for name, values in data.items():
         checkpoint()
-        types = {type(value) for value in values if value is not None}
         # Start with object storage even for homogeneous columns. Constructing
         # from a Python list can round a nullable 64-bit integer via float.
-        series = pd.Series(values, dtype=object)
-        dtype = dtypes.get(next(iter(types))) if len(types) == 1 else 'string' if not types else None
-        columns[name] = series.astype(dtype) if dtype and name not in preserve_objects else series
+        columns[name] = preserve_source_series(values,keep_object=name in preserve_objects)
     frame = pd.DataFrame(columns)
     frame.attrs['sqlite_join_values'] = True
     return frame

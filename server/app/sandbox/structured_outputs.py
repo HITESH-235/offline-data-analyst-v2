@@ -32,7 +32,9 @@ def verify_exports(exports,source):
                 if a is None or b is None:
                     if a is not None or b is not None:raise ValueError('Python missing values differ from canonical output.')
                 elif isinstance(b,(int,float)):
-                    if not isinstance(a,(int,float)) or not np.isclose(a,b,rtol=1e-10,atol=1e-8):raise ValueError('Python numeric values differ from canonical output.')
+                    if (type(a) not in (int,float) or
+                            (a!=b if type(b) is int else not np.isclose(a,b,rtol=1e-10,atol=1e-8))):
+                        raise ValueError('Python numeric values differ from canonical output.')
                 elif a!=b:raise ValueError('Python labels differ from canonical output.')
         verified.append({'id':export['id'],'tool':tool,'parameters':p,'result':expected})
     return verified

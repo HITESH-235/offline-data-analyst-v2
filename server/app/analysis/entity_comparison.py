@@ -8,6 +8,7 @@ import math
 import pandas as pd
 from app.analysis.filtering import filter_data, column_comparison, parse_dates
 from app.analysis.calendar import evaluate
+from app.analysis.checked_numeric import reduce_numeric, require_real_precision
 from app.analysis.entity_sources import key_family, verify_foreign_keys
 from app.services.request_control import checkpoint
 
@@ -81,10 +82,12 @@ def calculate(frames,parameters):
         usable &= numeric[col].notna()
     checkpoint()
     values=evaluate(measurement['expression'],numeric.loc[usable])
-    if not isinstance(values,pd.Series):values=pd.Series(values,index=numeric.index[usable],dtype=float)
+    if not isinstance(values,pd.Series):values=pd.Series(values,index=numeric.index[usable],dtype=object)
+    require_real_precision(values)
     staged=pd.DataFrame({'key':numeric[ok].to_numpy(),'value':float('nan')})
-    staged.loc[usable.to_numpy(),'value']=values.to_numpy()
-    first=staged.groupby('key',sort=False,dropna=False).agg(records=('value','size'),usable=('value','count'),mean=('value','mean')).reset_index()
+    staged.loc[usable.to_numpy(),'value']=values.to_numpy(dtype=float)
+    first=staged.groupby('key',sort=False,dropna=False).agg(records=('value','size'),usable=('value','count'),
+        mean=('value',lambda group:reduce_numeric(group,'mean'))).reset_index()
     if first['key'].duplicated().any():raise ValueError('first-stage aggregation did not produce unique entity keys')
     # Isolate all internal names from user columns; join only key/mean/coverage.
     entities=pd.DataFrame({'key':selected[ek].to_numpy()}).merge(first,on='key',how='left',validate='one_to_one',sort=False)
@@ -98,11 +101,12 @@ def calculate(frames,parameters):
     cols=columns(p);rows=[];groups=[]
     for name,mask in [(p.get('matched_label','Matched'),comparable & matched),(p.get('unmatched_label','Not matched'),comparable & ~matched)]:
         count=int(mask.sum());included=mask & contributing;n=int(included.sum())
-        mean=float(entities.loc[included,'mean'].mean()) if n else None
+        means=entities.loc[included,'mean']
+        mean=reduce_numeric(means,'mean')
         f={'classification':name,'comparable_count':count,'contributing_count':n,
            'missing_measurement_count':int((mask & missing_measurement).sum()),
            'missing_record_count':int((mask & no_records).sum()),'unusable_measurement_count':int((mask & no_usable).sum()),
-           'mean':mean,'entity_mean_sum':float(entities.loc[included,'mean'].sum()) if n else 0.}
+           'mean':mean,'entity_mean_sum':reduce_numeric(means,'sum') if n else 0.}
         if count!=n+f['missing_measurement_count']:raise ValueError('classification denominator does not reconcile')
         groups.append(f);rows.append(dict(zip(cols,[name,count,n,f['missing_measurement_count'],mean])))
     missing_actual=int(actual.isna().sum());missing_estimated=int((actual.notna() & estimated.isna()).sum())

@@ -1,7 +1,8 @@
 """Deterministic calendar-month revenue from a resolved line-item dataframe."""
-import numpy as np
 import pandas as pd
 from app.analysis.filtering import filter_data, parse_dates
+from app.analysis.calendar import evaluate, period_sums
+from app.analysis.checked_numeric import display_number, numeric_series, reduce_numeric
 
 
 def calculate_monthly_revenue(df, parameters):
@@ -22,29 +23,26 @@ def calculate_monthly_revenue(df, parameters):
     filters = [{'column':date_column,'operator':'>=','value':f'{year}-01-01','value_type':'date'},
                {'column':date_column,'operator':'<','value':f'{year+1}-01-01','value_type':'date'}]
     selected = filter_data(df,filters)
-    measures = {}
-    for key in ('unit_price_column','quantity_column','discount_column'):
-        column = parameters[key]
-        try: values = pd.to_numeric(selected[column],errors='raise')
-        except (TypeError,ValueError): raise ValueError(f'Revenue column {column!r} must contain numeric values.') from None
-        if not np.isfinite(values.to_numpy(dtype=float)).all():
-            raise ValueError(f'Revenue column {column!r} contains missing or non-finite values.')
-        measures[key] = values
-    discount = measures['discount_column']
-    if not discount.between(0,1).all():
+    discount = numeric_series(selected[parameters['discount_column']])
+    if not discount.dropna().between(0,1).all():
         raise ValueError('Discount must be a fraction between 0 and 1.')
-    values = measures['unit_price_column'] * measures['quantity_column'] * (1-discount)
-    if not np.isfinite(values.to_numpy(dtype=float)).all():
-        raise ValueError('Calculated revenue contains non-finite values.')
-    monthly = pd.DataFrame({'Month':dates.loc[selected.index].dt.strftime('%Y-%m'), 'Revenue':values}).groupby('Month',as_index=False,sort=True)['Revenue'].sum()
-    return {'analysis_kind':'monthly_revenue', 'columns':['Month','Revenue'], 'data':monthly.to_dict(orient='records'),
+    expression = {'op':'multiply','args':[{'column':parameters['unit_price_column']},
+                  {'column':parameters['quantity_column']},
+                  {'op':'subtract','args':[{'value':1},{'column':parameters['discount_column']}]}]}
+    values = evaluate(expression,selected)
+    observations = pd.DataFrame({'Month':dates.loc[selected.index].dt.strftime('%Y-%m'), 'Value':values})
+    monthly = period_sums(observations,'Month')
+    total = reduce_numeric(values,'sum') if len(values) else 0
+    display_number(total)
+    return {'analysis_kind':'monthly_revenue', 'columns':['Month','Revenue'],
+            'data':[{'Month':month,'Revenue':value} for month,value in monthly.items()],
             'row_count':len(monthly), 'data_types':{'Month':'date','Revenue':'float'},
             'visualization_blueprint':{'chart_type':'line','x':'Month','y':'Revenue','title':f'Monthly revenue for {year}'},
             'verification':{'year':year,'input_row_count':len(df),'matched_row_count':len(selected),
                             'date_min':dates.min().isoformat() if len(dates) else None,
                             'date_max':dates.max().isoformat() if len(dates) else None,
                             'filters':filters,'formula':f"{parameters['unit_price_column']} * {parameters['quantity_column']} * (1 - {parameters['discount_column']})",
-                            'total_revenue':float(monthly['Revenue'].sum())}}
+                            'total_revenue':total}}
 
 
 def explanation(result):

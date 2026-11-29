@@ -36,6 +36,9 @@ def compute_correlation(df, method='pearson', columns=None):
         if column not in df.columns or not pd.api.types.is_numeric_dtype(df[column]):
             raise ValueError(f'Unknown or nonnumeric correlation column {column!r}.')
     numeric = df[columns].replace([np.inf, -np.inf], np.nan)
+    from app.analysis.checked_numeric import require_real_precision
+    for column in columns:
+        require_real_precision(numeric[column])
     if len(numeric) < 2:
         raise ValueError('Correlation requires at least two source observations.')
     matrix = numeric.corr(method=method).astype(object)

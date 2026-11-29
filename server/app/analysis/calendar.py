@@ -2,6 +2,7 @@
 import numpy as np
 import pandas as pd
 from app.analysis.filtering import parse_dates,filter_data
+from app.analysis.checked_numeric import combine, display_number, number, numeric_series, reduce_numeric
 
 
 PERIOD_LABELS = {'month': 'Month', 'quarter': 'Quarter', 'year': 'Year'}
@@ -14,20 +15,41 @@ def evaluate(node,df,depth=0,*,allow_missing=False):
     if set(node)=={'column'}:
         name=node['column']
         if name not in df:raise ValueError(f'Unknown metric column {name!r}.')
-        values=pd.to_numeric(df[name],errors='raise')
-    elif set(node)=={'value'} and isinstance(node['value'],(int,float)) and not isinstance(node['value'],bool):values=node['value']
+        values=numeric_series(df[name])
+    elif set(node)=={'value'}:values=number(node['value'])
     elif (set(node)=={'op','args'} and node['op'] in {'multiply','subtract','add'}
           and isinstance(node['args'],list) and 2<=len(node['args'])<=8
           and (node['op']!='subtract' or len(node['args'])==2)):
         values=evaluate(node['args'][0],df,depth+1,allow_missing=allow_missing)
         for arg in node['args'][1:]:
             right=evaluate(arg,df,depth+1,allow_missing=allow_missing)
-            values=values*right if node['op']=='multiply' else values-right if node['op']=='subtract' else values+right
+            if not isinstance(values,pd.Series) and not isinstance(right,pd.Series):
+                values=combine(node['op'],values,right)
+                continue
+            from itertools import repeat
+            from app.services.request_control import checkpoint
+            left_values=values if isinstance(values,pd.Series) else repeat(values,len(df))
+            right_values=right if isinstance(right,pd.Series) else repeat(right,len(df))
+            result=[]
+            for index,(left,other) in enumerate(zip(left_values,right_values)):
+                if index % 2048 == 0:checkpoint()
+                result.append(combine(node['op'],left,other))
+            values=pd.Series(result,index=df.index,dtype=object)
     else:raise ValueError('Unsupported metric expression; use column/value leaves and multiply/subtract/add operators.')
-    numeric=np.asarray(values,dtype=float)
-    invalid=np.isinf(numeric) if allow_missing else ~np.isfinite(numeric)
-    if invalid.any():raise ValueError('Metric contains non-finite values.' if allow_missing else 'Metric contains missing or non-finite values.')
+    if not allow_missing and (values.isna().any() if isinstance(values,pd.Series) else pd.isna(values)):
+        raise ValueError('Metric contains missing or non-finite values.')
     return values
+
+
+def period_sums(observations, keys):
+    from app.services.request_control import checkpoint
+    totals={}
+    for index,(name, group) in enumerate(observations.groupby(keys).Value):
+        if index % 256 == 0:checkpoint()
+        total=reduce_numeric(group,'sum')
+        display_number(total)
+        totals[name]=total
+    return totals
 
 
 def calculate(df,state):
@@ -48,14 +70,15 @@ def calculate(df,state):
     base=base.loc[in_scope].reset_index(drop=True)
     dates=dates.loc[in_scope].reset_index(drop=True)
     category=state.get('category_column')
-    values=evaluate(metric.get('expression'),base,allow_missing=category is not None) if metric['aggregation']=='sum' else pd.Series(1.,index=base.index)
+    values=evaluate(metric.get('expression'),base,allow_missing=category is not None) if metric['aggregation']=='sum' else pd.Series(1,index=base.index)
     if np.isscalar(values):values=pd.Series(values,index=base.index)
     observations=pd.DataFrame({'Year':dates.dt.year,'Period':dates.dt.month if grain=='month' else dates.dt.quarter if grain=='quarter' else 1,'Value':values})
     if category is not None:
         if category not in base:raise ValueError(f'Unknown category column {category!r}.')
         return calculate_grouped(observations,base[category],state)
-    grouped=observations.groupby(['Year','Period']).Value.sum()
-    totals={str(year):float(observations.loc[observations.Year==year,'Value'].sum()) for year in years}
+    grouped=period_sums(observations,['Year','Period'])
+    annual=period_sums(observations,'Year')
+    totals={str(year):annual.get(year,0) for year in years}
     compare=state.get('compare',False)
     if type(compare)!=bool:raise ValueError('compare must be boolean.')
     name=metric['name'];label=PERIOD_LABELS[grain]
@@ -64,13 +87,13 @@ def calculate(df,state):
     if compare:
         for period in range(1,count+1):
             row={label:f'Q{period}' if grain=='quarter' else f'{period:02d}' if grain=='month' else 'Annual'}
-            row.update({f'{name} {year}':float(grouped.get((year,period),0.)) for year in years});data.append(row)
+            row.update({f'{name} {year}':grouped.get((year,period),0) for year in years});data.append(row)
         measures=[f'{name} {year}' for year in years]
     else:
         for year in years:
             for period in range(1,count+1):
                 key=period_key(year,period,grain)
-                data.append({label:key,name:float(grouped.get((year,period),0.))})
+                data.append({label:key,name:grouped.get((year,period),0)})
         measures=[name]
     return {'analysis_kind':'calendar_aggregate','columns':[label,*measures],'data':data,'row_count':len(data),
             'analysis_context':state,'source_observation_count':len(observations),
@@ -107,28 +130,23 @@ def calculate_grouped(observations,categories,state):
     if len(groups)*len(years)*period_count>MAX_GROUPED_ROWS:
         raise ValueError(f'Grouped calendar table exceeds {MAX_GROUPED_ROWS:,} period/category rows. Narrow the years or filter the categories.')
     observations['Group']=keys.map(group_ids)
-    sums=observations.groupby(['Year','Period','Group']).Value.sum(min_count=1)
-    annual=observations.groupby('Year').Value.sum(min_count=1)
+    sums=period_sums(observations,['Year','Period','Group'])
+    annual=period_sums(observations,'Year')
     empty=0 if counting else None
-
-    def number(value):
-        if pd.isna(value):return None
-        if not np.isfinite(value):raise ValueError('Calendar totals contain non-finite values.')
-        return int(value) if counting else float(value)
 
     data=[]
     for year in years:
         for period in range(1,period_count+1):
             checkpoint()
             key=period_key(year,period,grain)
-            data.extend({label:key,category:group[1],name:number(sums.get((year,period,i),empty))}
+            data.extend({label:key,category:group[1],name:sums.get((year,period,i),empty)}
                         for i,group in enumerate(groups))
     policy=('Empty period/category counts are zero.' if counting else
             'Sums skip missing amounts. Cells without a usable amount stay undefined, including empty periods.')
     return {'analysis_kind':'calendar_aggregate','columns':[label,category,name],'data':data,'row_count':len(data),
             'analysis_context':state,'source_observation_count':len(observations),
             'units':{name:metric['unit']} if metric.get('unit') else {},
-            'verification':{'annual_totals':{str(year):number(annual.get(year,empty)) for year in years},
+            'verification':{'annual_totals':{str(year):annual.get(year,empty) for year in years},
                             'matched_row_count':len(observations),'empty_period_policy':policy,
                             'category_count':len(groups),'missing_category_count':sum(key[0]=='missing' for key in keys),
                             'missing_measure_count':int(observations.Value.isna().sum())},

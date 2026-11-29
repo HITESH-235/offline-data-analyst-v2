@@ -1,5 +1,6 @@
 """Selected descriptive statistics. Nonmissing counts and undefined values are explicit."""
 import pandas as pd
+from app.analysis.checked_numeric import number, numeric_series, reduce_numeric, require_real_precision
 
 DEFAULT_STATISTICS=('mean','std','min','max','median','q25','q75','iqr')
 LEGACY_STATISTICS=(*DEFAULT_STATISTICS,'outliers_count','outliers_percentage','outlier_values')
@@ -12,11 +13,15 @@ def compute_statistics(df,columns,statistics=None):
     for column in columns:
         if column not in df:raise ValueError('Unknown statistics column '+column)
         raw=df[column]
-        if raw.notna().any() and not pd.api.types.is_numeric_dtype(raw):raise ValueError('Statistics requires numeric columns: '+column)
+        if set(selected)-{'count'}:
+            numeric_series(raw)
+        if set(selected)-{'count','min','max','mean'}:
+            require_real_precision(raw)
         series=raw.dropna();n=len(series);values={}
         for name in selected:
             if name=='count':values[name]=n
-            elif name in {'mean','median','min','max','std'}:values[name]=float(getattr(series,name)()) if n and (name!='std' or n>1) else None
+            elif name in {'mean','min','max'}:values[name]=reduce_numeric(series,name)
+            elif name in {'median','std'}:values[name]=number(getattr(series,name)()) if n and (name!='std' or n>1) else None
             elif name in {'q25','q75'}:values[name]=float(series.quantile(.25 if name=='q25' else .75)) if n else None
         if set(selected)&{'iqr','outliers_count','outliers_percentage','outlier_values'}:
             q25,q75=(float(series.quantile(q)) for q in (.25,.75)) if n else (None,None)

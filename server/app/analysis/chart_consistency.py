@@ -1,20 +1,24 @@
 """Bind captured histogram values to a canonical operation result, never wording."""
 import hashlib
 import numpy as np
+import pandas as pd
 
 
 def population_summary(values):
-    array = np.asarray(values, dtype=float).reshape(-1)
-    if not np.isfinite(array).all():
-        raise ValueError('Chart observations contain missing or non-finite values.')
-    canonical = np.sort(np.round(array, 8)).astype('<f8')
-    return {'count':len(array), 'fingerprint':hashlib.sha256(canonical.tobytes()).hexdigest(),
+    from app.analysis.checked_numeric import check_display_values, number, reduce_numeric
+    raw = [number(value) for value in np.asarray(values,dtype=object).reshape(-1)]
+    check_display_values(raw)
+    array = np.asarray(raw,dtype=float)
+    canonical = np.sort(np.where(array==0,0.,array)).astype('<f8')
+    summary = {'count':len(array), 'fingerprint':hashlib.sha256(canonical.tobytes()).hexdigest(),
             'minimum':float(array.min()) if len(array) else None,
             'maximum':float(array.max()) if len(array) else None,
             'mean':float(array.mean()) if len(array) else None,
             'median':float(np.median(array)) if len(array) else None,
             'standard_deviation':float(array.std(ddof=1)) if len(array)>1 else None,
-            'total':float(array.sum())}
+            'total':reduce_numeric(pd.Series(raw,dtype=object),'sum') if raw else 0}
+    check_display_values(summary)
+    return summary
 
 
 def expectation_from_result(result, parameters):

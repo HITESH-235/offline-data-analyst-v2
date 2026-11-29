@@ -25,6 +25,10 @@ class ChartPopulationTest(unittest.TestCase):
    c={'status':'ready','title':'Correct totals','observations':[population_summary(values)]}
    with self.assertRaisesRegex(ValueError,'population mismatch'):validate_captures([c],expectation())
    self.assertNotIn('population',c)
+ def test_chart_identity_does_not_round_distinct_numeric_observations(self):
+  for expected,actual in [(2**53-1,2**53-2),(0.01,0.010000001)]:
+   self.assertNotEqual(population_summary([expected])['fingerprint'],population_summary([actual])['fingerprint'])
+  with self.assertRaises(ValueError):population_summary(['0.01'])
  def test_weighted_empty_and_no_histogram_are_not_certified(self):
   for c in [{'status':'ready'},{'status':'empty'},{'status':'ready','observations':[{**population_summary([30,30]),'weighted':True}]}]:
    with self.assertRaises(ValueError):validate_captures([c],expectation())

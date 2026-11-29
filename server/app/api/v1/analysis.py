@@ -19,7 +19,10 @@ def execute_analysis_plan(
         raise HTTPException(status_code=400, detail="Missing dataset_id or plan in request.")
         
     try:
+        from app.analysis.checked_numeric import check_display_values
         results = AnalysisEngine.execute_plan(db, dataset_id=dataset_id, plan=plan)
+        for field in ('data','statistics','verification'):
+            check_display_values(results.get(field))
         return results
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

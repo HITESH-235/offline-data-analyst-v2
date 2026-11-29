@@ -8,7 +8,9 @@ import sqlite3
 import pandas as pd
 
 from app.analysis.entity_sources import catalog_database, key_family, quote, verify_foreign_keys, verify_snapshot_keys
+from app.analysis.checked_numeric import combine, number, reduce_numeric
 from app.analysis.filtering import filter_data
+from app.analysis.joined_aggregation import read_join_frame
 from app.analysis.relationships import verify_sqlite_foreign_keys
 from app.analysis.source_units import documented_unit
 from app.services.request_control import checkpoint
@@ -66,14 +68,15 @@ def load_frames(tables, edges, *, unique_parent):
         frames = {}
         for name, table in names.items():
             checkpoint()
-            frames[name] = pd.read_sql_query('SELECT * FROM ' + quote(table), db,
-                                            coerce_float=False, dtype_backend='numpy_nullable')
+            frames[name] = read_join_frame(db, 'SELECT * FROM ' + quote(table))
     return frames
 
 
 def _json_value(value, column):
     if pd.isna(value):
         return None
+    if pd.api.types.is_bool(value):
+        return bool(value)
     if isinstance(value, Integral):
         return int(value)
     if isinstance(value, Real) and math.isfinite(value):
@@ -99,7 +102,7 @@ def _sum_by_entity(frame, child, parent_keys, parent_type, selected_keys):
         if index % 2048 == 0:
             checkpoint()
         value = _json_value(raw, column)
-        if value is not None and not isinstance(value, (int, float)):
+        if value is not None and type(value) not in (int,float):
             raise ValueError(f'Child sum {child["table"]}.{column} requires numeric amounts or null.')
         amounts[entity].append(value)
 
@@ -114,8 +117,7 @@ def _sum_by_entity(frame, child, parent_keys, parent_type, selected_keys):
         if not usable or (missing and child['missing_amounts'] == 'propagate'):
             sums[entity] = None
         else:
-            total = sum(usable) if all(isinstance(value, int) for value in usable) else math.fsum(usable)
-            sums[entity] = _json_value(total, column)
+            sums[entity] = reduce_numeric(pd.Series(usable,dtype=object),'sum')
     audit = {**child, 'operation': 'sum', 'input_rows': len(frame), 'filtered_rows': len(filtered),
              'matching_rows': len(matched), 'entities_with_matches': len(sums),
              'unmatched_entities': len(selected_keys) - len(sums), 'missing_amount_rows': missing_rows,
@@ -153,19 +155,18 @@ def _derived_definition(parameters):
 
 def _apply_derived(rows, derived):
     left, right, output = (derived[key] for key in ('left', 'right', 'label'))
-    adding = derived['operation'] == 'add'
     undefined = 0
     for index, row in enumerate(rows):
         if index % 2048 == 0:
             checkpoint()
         a,b = row[left],row[right]
-        if any(value is not None and not isinstance(value, (int,float)) for value in (a,b)):
+        if any(value is not None and type(value) not in (int,float) for value in (a,b)):
             raise ValueError(f'Derived measure {output!r} requires numeric inputs.')
         if a is None or b is None:
             undefined += 1
             row[output] = None
         else:
-            row[output] = _json_value(a+b if adding else a-b, output)
+            row[output] = combine(derived['operation'],a,b)
     return undefined
 
 

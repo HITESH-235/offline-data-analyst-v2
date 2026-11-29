@@ -4,6 +4,7 @@ import json
 import math
 import re
 import pandas as pd
+from app.analysis.checked_numeric import combine, numeric_series, reduce_numeric
 
 
 def human(column):
@@ -69,14 +70,33 @@ def apply_aggregation(df,p):
   if not isinstance(value,(str,int,float,bool)) or isinstance(value,float) and not math.isfinite(value):raise ValueError('Missing-group labels must be finite scalars.')
   working[column]=working[column].fillna(value).replace('',value)
  aliases=definition['aliases'];names=[aliases.get(c,c) for c in measures];transforms=p.get('transforms',[])
+ for column,operation in measures.items():
+  if operation in {'sum','mean','min','max'}:
+   numeric_series(working[column])
+
+ def calculate(part):
+  return {column:(part[column].count() if operation=='count' else part[column].nunique(dropna=True)
+                  if operation=='count_distinct' else reduce_numeric(part[column],operation))
+          for column,operation in measures.items()}
+
+ populations=[]
  if groups:
-  grouped=working.groupby(groups,as_index=False,dropna=False,sort=True)
-  result=grouped.agg({c:(lambda s:s.sum(min_count=1)) if op=='sum' else 'nunique' if op=='count_distinct' else op for c,op in measures.items()}) if measures else grouped.size()
+  from app.services.request_control import checkpoint
+  rows=[]
+  for index,(key,part) in enumerate(working.groupby(groups,dropna=False,sort=True)):
+   if index % 256 == 0:checkpoint()
+   keys=dict(zip(groups,key))
+   rows.append({**keys,**calculate(part)})
+   populations.append({'groups':{g:(None if pd.isna(v) else v.item() if hasattr(v,'item') else v)
+                                  for g,v in keys.items()},'count':len(part)})
  else:
-  result=pd.DataFrame([{c:working[c].sum(min_count=1) if op=='sum' else working[c].nunique(dropna=True) if op=='count_distinct' else working[c].agg(op) for c,op in measures.items()}])
+  rows=[calculate(working)]
+ result=pd.DataFrame({column:pd.Series([row[column] for row in rows],dtype=object)
+                      for column in [*groups,*measures]})
  provenance=copy.deepcopy(definition['measure_provenance']);units=copy.deepcopy(definition['units'])
  for t in transforms:
-  column=t['column'];result[column]=pd.to_numeric(result[column],errors='raise')/t['divide_by']
+  column=t['column'];result[column]=pd.Series([combine('divide',value,t['divide_by']) for value in result[column]],
+                                             index=result.index,dtype=object)
   out=aliases.get(column,column);provenance[out]['transform']=t.copy()
   if t.get('unit'):units[out]=t['unit']
  result=result.rename(columns=aliases)
@@ -85,7 +105,7 @@ def apply_aggregation(df,p):
   name=derived['name']
   if not isinstance(name,str) or not name or name in result:raise ValueError('Derived output names must be distinct.')
   from app.analysis.calendar import evaluate
-  result[name]=evaluate(derived['expression'],result)
+  result[name]=evaluate(derived['expression'],result,allow_missing=True)
   provenance[name]={'role':'measure','operation':'derived','derived':derived['expression']}
   if derived.get('unit'):units[name]=derived['unit']
  sort=definition['sort_by']
@@ -97,11 +117,6 @@ def apply_aggregation(df,p):
   if type(limit)!=int or not 1<=limit<=100000:raise ValueError('limit must be an integer from 1 to 100000.')
   if not sort:raise ValueError('A limited result requires sort_by to define the ranking.')
   result=result.head(limit)
- populations=[]
- if groups:
-  for key,part in working.groupby(groups,dropna=False,sort=True):
-   key=key if isinstance(key,tuple) else (key,)
-   populations.append({'groups':{g:(None if pd.isna(v) else v.item() if hasattr(v,'item') else v) for g,v in zip(groups,key)},'count':len(part)})
  return {'group_populations':populations,'analysis_kind':'aggregation','columns':list(result.columns),
          'data':result.astype(object).where(pd.notna(result),None).to_dict(orient='records'),'row_count':len(result),
          'measure_provenance':provenance,'units':units,'source_observation_count':len(working),

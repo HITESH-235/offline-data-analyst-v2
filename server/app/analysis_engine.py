@@ -180,7 +180,7 @@ class AnalysisEngine:
                 summary = pd.DataFrame([
                     {"column": column, **{metric: values.get(metric) for metric in metrics}}
                     for column, values in results["statistics"].items()
-                ], columns=["column", *metrics])
+                ], columns=["column", *metrics],dtype=object)
                 results["columns"] = list(summary.columns)
                 results["data"] = summary.astype(object).where(pd.notna(summary), None).to_dict(orient="records")
                 results["row_count"] = len(summary)
@@ -193,7 +193,7 @@ class AnalysisEngine:
             return results
 
         # Pack output
-        results["data"] = df.fillna("").to_dict(orient="records")
+        results["data"] = df.astype(object).where(df.notna(),"").to_dict(orient="records")
         results["columns"] = list(df.columns)
         results["row_count"] = len(df)
 

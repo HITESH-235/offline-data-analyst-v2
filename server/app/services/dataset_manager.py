@@ -129,20 +129,27 @@ class DatasetManager:
         if "::" in db_dataset.id or db_dataset.table_name:
             table_name = db_dataset.table_name or db_dataset.id.split("::")[-1]
             import sqlite3
+            from contextlib import closing
+            from app.analysis.joined_aggregation import read_join_frame
+            from app.analysis.relationships import quote
             conn = sqlite3.connect(filepath)
-            query = f"SELECT * FROM \"{table_name}\""
+            query = f"SELECT * FROM {quote(table_name)}"
             if nrows:
                 query += f" LIMIT {nrows}"
-            df = pd.read_sql_query(query, conn)
-            conn.close()
-            return df
+            with closing(conn):
+                return read_join_frame(conn, query)
 
         if ext == "csv":
-            return pd.read_csv(filepath, nrows=nrows)
+            from app.analysis.checked_numeric import read_numeric_csv
+            return read_numeric_csv(filepath, nrows=nrows)
         elif ext == "xlsx":
             return pd.read_excel(filepath, nrows=nrows)
         elif ext == "json":
-            df = pd.read_json(filepath)
+            import json
+            from app.analysis.joined_aggregation import preserve_source_series
+            with open(filepath, encoding='utf-8') as source:
+                df = pd.DataFrame(json.load(source), dtype=object).apply(
+                    lambda column: preserve_source_series(column.tolist(), index=column.index))
             return df.head(nrows) if nrows else df
         elif ext in ["db", "sqlite"]:
             raise ValueError('Select a concrete SQLite table using database::table; no default or first table is selected.')
@@ -229,6 +236,6 @@ class DatasetManager:
         df = DatasetManager.load_dataset_dataframe(db_dataset, nrows=100)
         return {
             "columns": list(df.columns),
-            "data": df.fillna("").to_dict(orient="records"),
+            "data": df.astype(object).where(df.notna(),"").to_dict(orient="records"),
             "row_count": len(df),
         }
