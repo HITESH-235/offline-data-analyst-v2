@@ -338,6 +338,15 @@ def predicate_identity(value):
         if p.get(key) is None:p.pop(key,None)
     if p.get('value_column') and p.get('value') is None:p.pop('value',None)
     if p.get('operator')=='=':p['operator']='=='
+    def canonical_number(item):
+        if type(item) is float and item.is_integer():
+            return int(item)
+        return item
+
+    if isinstance(p.get('value'), list):
+        p['value'] = [canonical_number(item) for item in p['value']]
+    elif 'value' in p:
+        p['value'] = canonical_number(p['value'])
     return p
 
 def validation_issue(error,raw,path):

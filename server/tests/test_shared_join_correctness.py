@@ -356,7 +356,9 @@ class SharedJoinCorrectness(Offline):
             cases = [
                 ('integer_value','==',{'value':float(boundary)},'integer_value=?',(float(boundary),)),
                 ('integer_value','!=',{'value':float(boundary)},'integer_value!=?',(float(boundary),)),
-                ('integer_value','==',{'value':float(2**63)},'integer_value=?',(float(2**63),)),
+                # Send the exact decimal integer token. JSON's shortest
+                # spelling of float(2**63) represents a different integer.
+                ('integer_value','==',{'value':2**63},'integer_value=?',(float(2**63),)),
                 ('real_value','==',{'value':boundary+1},'real_value=?',(boundary+1,)),
                 ('integer_value','in',{'value':[boundary+1]},'integer_value IN (?)',(boundary+1,)),
                 ('integer_value','in',{'value':[float(boundary),-boundary-1]},

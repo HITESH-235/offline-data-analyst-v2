@@ -9,12 +9,12 @@ import asyncio
 import json
 import time
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse, JSONResponse
 import threading
 from contextlib import nullcontext
 from app.core.config import settings
-from app.api.v1.plan_body import validate_plan_numbers
+from app.api.v1.plan_body import PlanJSONRoute
 from app.services.request_control import RequestControl, RequestStopped, current_request, checkpoint, terminal_stage, phase
 from app.storage.sqlite.session import SessionLocal
 from app.models.chat import ChatRequest, ClarificationSelection, DBChatHistory
@@ -23,7 +23,7 @@ from app.services.metadata_service import MetadataService
 from app.llm.planner import QueryPlanner
 from app.llm.agent import Agent
 
-router = APIRouter(prefix="/chat", tags=["Chat"])
+router = APIRouter(prefix="/chat", tags=["Chat"], route_class=PlanJSONRoute)
 
 
 def stopped_result(control):
@@ -120,8 +120,7 @@ async def supervised_events(request, control, connection=None, *, process=None):
             control.stop('cancelled')
 
 
-@router.post("/message", status_code=status.HTTP_200_OK,
-             dependencies=[Depends(validate_plan_numbers)])
+@router.post("/message", status_code=status.HTTP_200_OK)
 async def handle_chat_message(request: ChatRequest, connection: Request = None):
     control = RequestControl(settings.CHAT_REQUEST_TIMEOUT_SECONDS)
     async for event in supervised_events(request, control, connection):
@@ -134,7 +133,7 @@ async def handle_chat_message(request: ChatRequest, connection: Request = None):
     raise HTTPException(499, 'Request cancelled')
 
 
-@router.post("/message/stream", dependencies=[Depends(validate_plan_numbers)])
+@router.post("/message/stream")
 async def stream_chat_message(request: ChatRequest):
     return chat_stream(request)
 
