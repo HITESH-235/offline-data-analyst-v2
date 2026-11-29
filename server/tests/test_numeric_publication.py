@@ -370,6 +370,140 @@ class NumericPublication(Offline):
         self.assertEqual(result['results']['comparison_audit']['matched_count'],expected)
         self.assertEqual(self.saved_table(result)['units'],{'Matched Percentage':'%'})
 
+    def test_raw_planner_json_rejects_unrepresentable_decimals_for_csv_and_json(self):
+        from app.analysis.json_numbers import loads
+        from fastapi import FastAPI
+        import asyncio
+        from app.api.v1.analysis import router as analysis_router
+        from app.api.v1.chat import router as chat_router
+        from app.storage.sqlite.session import get_db
+
+        self.assertEqual(loads('{"value":0.1}')['value'],0.1)
+        csv='lot,reading,amount\nA,9007199254740992.0,7\nB,9007199254740993,11\n'
+        json_rows='[{"lot":"A","reading":9007199254740992.0,"amount":7},' \
+                  '{"lot":"B","reading":9007199254740993,"amount":11}]'
+
+        def raw_draft(source,operator,value):
+            plan={'source':{'tables':[source]},'outputs':[{'id':'report','kind':'aggregation','parameters':{
+                'group_by':['lot'],'filters':[{'column':'reading','operator':operator,'value':value,
+                                               'value_type':'number'}],
+                'measures':[{'id':'amount','column':'amount','operation':'sum','label':'Amount'}]}}],
+                'chart_scope':{'preference':'required'}}
+            draft={'intent':'SIMPLE','context_action':'standalone','analysis_plan':plan}
+            raw=json.dumps(draft,separators=(',',':')).replace('"__RAW__"','9007199254740993.0')
+            raw=raw.replace('"__RAW_LIST__"','[9007199254740993.0]')
+            return plan,raw
+
+        def request_raw(source,raw,*,repair=False):
+            first=None
+            if repair:
+                broken={'intent':'SIMPLE','context_action':'standalone','analysis_plan':{
+                    'source':{'tables':[source]},'outputs':[], 'unexpected':True}}
+                first=json.dumps(broken)
+            with Session(self.engine) as db, patch('app.llm.client.OllamaClient.call_model',
+                    side_effect=[first,raw] if repair else [raw]) as model:
+                result,_=process_chat_message(ChatRequest(project_id='m2',dataset_id=source,
+                    message='Use the exact supplied reading predicate and chart amount by lot.'),db,lambda _:None)
+            self.assertEqual(model.call_count,2 if repair else 1)
+            self.assertNotEqual(result.get('analysis_status'),'complete')
+            self.assertNotEqual(result.get('analysis_status'),'clarification')
+            self.assertNotIn('9007199254740992.0',result.get('content',''))
+            self.assertFalse(result.get('analysis_package',{}).get('tables'))
+            self.assertFalse(result.get('analysis_package',{}).get('charts'))
+            with Session(self.engine) as db:
+                self.assertFalse(any(item['id']==result['id'] for item in list_saved_analyses('m2',db)))
+            return result
+
+        for source,contents in [('loss.csv',csv),('loss.json',json_rows)]:
+            (self.root/source).write_text(contents)
+            self.profiles[source]=self.catalog['tables'][source]={'columns':['lot','reading','amount']}
+            for operator,value in [('==','__RAW__'),('in','__RAW_LIST__'),('>','__RAW__')]:
+                _,raw=raw_draft(source,operator,value)
+                with self.subTest(source=source,operator=operator):
+                    request_raw(source,raw)
+            _,repair_raw=raw_draft(source,'==','__RAW__')
+            with self.subTest(source=source,repair_response=True):
+                request_raw(source,repair_raw,repair=True)
+
+            plan={'source':{'tables':[source]},'outputs':[{'id':'report','kind':'aggregation','parameters':{
+                'group_by':['lot'],'filters':[{'column':'reading','operator':'==','value':'__RAW_INTEGER__',
+                                               'value_type':'number'}],
+                'measures':[{'id':'amount','column':'amount','operation':'sum','label':'Amount'}]}}],
+                'chart_scope':{'preference':'disabled'}}
+            integer_draft={'intent':'SIMPLE','context_action':'standalone','analysis_plan':plan}
+            integer_raw=json.dumps(integer_draft,separators=(',',':')).replace('"__RAW_INTEGER__"','9007199254740993')
+            with Session(self.engine) as db, patch('app.llm.client.OllamaClient.call_model',
+                    return_value=integer_raw) as model:
+                pending,_=process_chat_message(ChatRequest(project_id='m2',dataset_id=source,
+                    message='Select the exact integer reading and sum amount by lot.'),db,lambda _:None)
+            model.assert_called_once()
+            result=self.choose(pending)
+            self.assertEqual(result['analysis_status'],'complete',result['content'])
+            self.assertEqual(result['results']['data'],[{'lot':'B','Amount':11}])
+
+        body='{"dataset_id":"loss.csv","plan":{"filters":[' \
+             '{"column":"reading","operator":"==","value":9007199254740993.0,"value_type":"number"}]}}'
+        app=FastAPI()
+        app.include_router(analysis_router)
+        app.include_router(chat_router)
+        def post(path, payload):
+            sent=[]
+            async def receive():
+                return {'type':'http.request','body':payload.encode(),'more_body':False}
+            async def send(message):
+                sent.append(message)
+            scope={'type':'http','method':'POST','path':path,'headers':[(b'content-type',b'application/json')],
+                   'query_string':b'','scheme':'http','http_version':'1.1','root_path':''}
+            asyncio.run(app(scope,receive,send))
+            self.assertEqual(sent[0]['status'],400)
+            self.assertIn('cannot be represented without changing its value',json.loads(sent[1]['body'])['detail'])
+
+        app.dependency_overrides[get_db]=lambda:None
+        post('/analysis/execute-plan',body)
+        params='{"source":{"tables":["loss.csv"]},"outputs":[{"kind":"filtering",' \
+               '"parameters":{"filters":[{"column":"reading","operator":"==",' \
+               '"value":9007199254740993.0,"value_type":"number"}]}}]}'
+        body='{"project_id":"m2","dataset_id":"loss.csv","message":"Filter readings.",' \
+             '"authorized_analysis":'+params+'}'
+        with patch('app.llm.client.OllamaClient.call_model') as model:
+            for endpoint in ('/chat/message','/chat/message/stream'):
+                post(endpoint,body)
+        model.assert_not_called()
+
+    def test_raw_json_ordinary_decimal_predicates_still_execute_for_csv_and_json(self):
+        for source,contents in [
+            ('decimal.csv','lot,reading,amount\nA,0.1,7\nB,0.2,11\nC,1.5,13\n'),
+            ('decimal.json','[{"lot":"A","reading":0.1,"amount":7},'
+                            '{"lot":"B","reading":0.2,"amount":11},'
+                            '{"lot":"C","reading":1.5,"amount":13}]')]:
+            (self.root/source).write_text(contents)
+            self.profiles[source]=self.catalog['tables'][source]={'columns':['lot','reading','amount']}
+            for operator,value,expected in [
+                ('==','__RAW_HIGH__',[{'lot':'C','Amount':13}]),
+                ('in','__RAW_LIST__',[{'lot':'A','Amount':7},{'lot':'C','Amount':13}]),
+                ('>','__RAW_LOW__',[{'lot':'B','Amount':11},{'lot':'C','Amount':13}]),
+            ]:
+                with self.subTest(source=source,operator=operator):
+                    plan={'source':{'tables':[source]},'outputs':[{'id':'report','kind':'aggregation','parameters':{
+                        'group_by':['lot'],'filters':[{'column':'reading','operator':operator,'value':value,
+                                                       'value_type':'number'}],
+                        'measures':[{'id':'amount','column':'amount','operation':'sum','label':'Amount'}]}}],
+                        'chart_scope':{'preference':'disabled'}}
+                    draft={'intent':'SIMPLE','context_action':'standalone','analysis_plan':plan}
+                    raw=json.dumps(draft,separators=(',',':')).replace('"__RAW_HIGH__"','1.5')
+                    raw=raw.replace('"__RAW_LOW__"','0.1')
+                    raw=raw.replace('"__RAW_LIST__"','[0.1,1.5]')
+                    with Session(self.engine) as db, patch('app.llm.client.OllamaClient.call_model',
+                            return_value=raw) as model:
+                        pending,_=process_chat_message(ChatRequest(project_id='m2',dataset_id=source,
+                            message='Apply the exact decimal predicate and sum amount by lot.'),db,lambda _:None)
+                    model.assert_called_once()
+                    self.assertEqual(pending['analysis_status'],'clarification')
+                    result=self.choose(pending)
+                    self.assertEqual(result['analysis_status'],'complete',result['content'])
+                    self.assertEqual(result['results']['data'],expected)
+                    self.assertFalse(result.get('analysis_package',{}).get('charts'))
+
     def test_direct_xlsx_keeps_text_cells_out_of_arithmetic(self):
         from openpyxl import Workbook, load_workbook
 

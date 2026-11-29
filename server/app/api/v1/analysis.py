@@ -4,10 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.storage.sqlite.session import get_db
 from app.analysis_engine import AnalysisEngine
+from app.api.v1.plan_body import validate_plan_numbers
 
 router = APIRouter(prefix="/analysis", tags=["Analysis"])
 
-@router.post("/execute-plan", status_code=status.HTTP_200_OK)
+@router.post("/execute-plan", status_code=status.HTTP_200_OK,
+             dependencies=[Depends(validate_plan_numbers)])
 def execute_analysis_plan(
     plan_request: Dict[str, Any], 
     db: Session = Depends(get_db)

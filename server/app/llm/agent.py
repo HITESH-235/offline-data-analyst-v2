@@ -228,7 +228,8 @@ class Agent:
 
             # Parse the LLM's JSON response
             try:
-                action = json.loads(raw_response)
+                from app.analysis.json_numbers import loads as load_plan_json
+                action = load_plan_json(raw_response)
             except json.JSONDecodeError:
                 if steps and steps[-1]["status"] == "failed":
                     break

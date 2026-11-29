@@ -111,7 +111,9 @@ class QueryPlanner:
                 raw_response=OllamaClient.call_model(prompt=prompt,system_prompt=system,json_format=True,
                     **({'optional_context': observed} if observed else {}))
             try:
-                try:decoded=json.loads(raw_response)
+                try:
+                    from app.analysis.json_numbers import loads as load_plan_json
+                    decoded=load_plan_json(raw_response)
                 except (json.JSONDecodeError,TypeError) as error:raise ContractError('$','invalid JSON: '+str(error)) from None
                 plan=validate_plan(decoded,history=analysis_context or {})
                 if attempt and original is not None:
@@ -121,6 +123,13 @@ class QueryPlanner:
                     from app.services.specification_context import validate_followup
                     validate_followup(plan['analysis_plan'],analysis_context or {},plan.get('reference_message_id'),plan.get('changed_fields',[]))
             except (ValueError,TypeError) as error:
+                from app.analysis.json_numbers import UnrepresentableJSONNumber
+                if isinstance(error,UnrepresentableJSONNumber):
+                    diagnostic={'attempt':attempt+1,'accepted':False,'error':sanitize(str(error)),
+                                'output':'[rejected before numeric coercion]'}
+                    diagnostics.append(diagnostic)
+                    logger.info('Planner diagnostic: %s',json.dumps(diagnostic))
+                    raise ContractError('$.analysis_plan',str(error)) from None
                 from app.services.output_identity import OutputIdentityError
                 diagnostic={'attempt':attempt+1,'accepted':False,'error':sanitize(str(error)),
                             'output':sanitize(decoded if decoded is not None else raw_response)}
