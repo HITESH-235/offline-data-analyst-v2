@@ -36,6 +36,7 @@ def run(plan,db,emit,*,user_authority=None):
     from app.services.ranking_source import is_ranking, source_version
     from app.analysis.source_units import bind_units
     from app.analysis.joined_aggregation import JoinedGrainError
+    from app.analysis.correlation import CorrelationArithmeticError
     from app.services.analysis_package import OutputAccumulator
     outputs=OutputAccumulator();steps=[]
     catalog=MetadataService.get_catalog_index().get('tables',{})
@@ -131,6 +132,10 @@ def run(plan,db,emit,*,user_authority=None):
                 ) from None
             if joined:
                 raise UnsupportedOperation('The joined calculation could not verify its requested population or values: ' + str(error)) from None
+            if isinstance(error, CorrelationArithmeticError):
+                # A numerical failure stops this report, including preceding
+                # outputs that would otherwise appear as a partial report.
+                outputs = OutputAccumulator()
             step['error']=str(error);steps.append(step)
             return {'failed':True,'type':'text','content':str(error),'analysis_outputs':outputs.export(),'calculation':{'steps':steps}},contract
         step['status']='succeeded';steps.append(step)

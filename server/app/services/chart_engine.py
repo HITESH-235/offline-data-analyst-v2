@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.express as px
 from typing import Dict, Any, Optional
 from sqlalchemy.orm import Session
-from app.models.dataset import DBDataset
+from app.analysis.chart_values import checked_plotly_json, check_chart_column
 from app.services.project_service import ProjectService
 from app.utils.workspace import get_project_dir
 
@@ -44,6 +44,10 @@ class ChartEngine:
         if color_col and color_col not in df.columns:
             raise ValueError(f"Color column '{color_col}' does not exist in DataFrame.")
 
+        for column in dict.fromkeys((x_col, y_col, color_col)):
+            if column is not None:
+                check_chart_column(df[column])
+
         # Match chart type
         chart_type = chart_type.lower()
         fig = None
@@ -67,8 +71,13 @@ class ChartEngine:
                 else:
                     numeric_df = df.select_dtypes(include=["number"])
                     if not numeric_df.empty:
-                        corr = numeric_df.corr().fillna(0)
-                        fig = px.imshow(corr, text_auto=True, title=title or "Correlation Heatmap")
+                        from app.analysis.correlation import _pearson_matrix
+                        for column in numeric_df:
+                            check_chart_column(numeric_df[column])
+                        matrix = _pearson_matrix(numeric_df)
+                        fig = px.imshow(pd.DataFrame(matrix, index=numeric_df.columns,
+                                                     columns=numeric_df.columns),
+                                        text_auto=True, title=title or "Correlation Heatmap")
                     else:
                         raise ValueError("Heatmap requires numeric columns for correlation.")
             else:
@@ -86,6 +95,8 @@ class ChartEngine:
             colorway=["#007D73", "#14212B", "#975437"]
         )
         
+        checked_plotly_json(fig)
+
         # Save HTML file inside project workspace
         project_dir = get_project_dir(project.id)
         charts_dir = os.path.join(project_dir, "charts")

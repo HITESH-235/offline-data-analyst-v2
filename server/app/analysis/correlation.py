@@ -24,6 +24,55 @@ def validate_python_correlation(captures, source, request):
                      'a printed table or PNG alone is not a structured correlation result.')
 
 
+class CorrelationArithmeticError(ValueError):
+    """A mathematically defined coefficient could not be calculated."""
+
+
+def _pearson_pair(left, right):
+    if len(left) < 2 or np.all(left == left[0]) or np.all(right == right[0]):
+        return None
+
+    def unit_centered(values):
+        # Scale by a power of two before subtracting to avoid overflow.
+        # Subtract an observed value first to keep variation around a large
+        # offset. Scale the differences again before squaring or summing.
+        _, exponent = np.frexp(np.max(np.abs(values)))
+        scaled = np.ldexp(values, -int(exponent))
+        differences = scaled - scaled[0]
+        spread = np.max(np.abs(differences))
+        if not spread:
+            raise FloatingPointError('nonconstant observations lost their variation')
+        differences /= spread
+        centered = differences - differences.mean()
+        return centered / np.linalg.norm(centered)
+
+    try:
+        with np.errstate(over='raise', invalid='raise', divide='raise', under='ignore'):
+            coefficient = float(np.dot(unit_centered(left), unit_centered(right)))
+        if not np.isfinite(coefficient) or abs(coefficient) > 1 + 1e-12:
+            raise FloatingPointError('invalid coefficient')
+    except (FloatingPointError, OverflowError) as error:
+        raise CorrelationArithmeticError('Pearson correlation arithmetic failed. No matrix was calculated.') from error
+
+    return min(1.0, max(-1.0, coefficient))
+
+
+def _pearson_matrix(numeric):
+    from app.services.request_control import checkpoint
+
+    values = numeric.to_numpy(dtype=float)
+    present = np.isfinite(values)
+    width = values.shape[1]
+    matrix = [[None] * width for _ in range(width)]
+    for i in range(width):
+        for j in range(i, width):
+            checkpoint()
+            paired = present[:, i] & present[:, j]
+            coefficient = _pearson_pair(values[paired, i], values[paired, j])
+            matrix[i][j] = matrix[j][i] = coefficient
+    return matrix
+
+
 def compute_correlation(df, method='pearson', columns=None):
     if method not in ('pearson', 'spearman'):
         raise ValueError('Correlation method must be pearson or spearman.')
@@ -53,10 +102,13 @@ def compute_correlation(df, method='pearson', columns=None):
     numeric = df[columns].astype(float).replace([np.inf, -np.inf], np.nan)
     if len(numeric) < 2:
         raise ValueError('Correlation requires at least two source observations.')
-    matrix = numeric.corr(method=method).astype(object)
-    matrix = matrix.where(pd.notna(matrix), None)
+    if method == 'pearson':
+        matrix = _pearson_matrix(numeric)
+    else:
+        ranks = numeric.corr(method='spearman').astype(object)
+        matrix = ranks.where(pd.notna(ranks), None).values.tolist()
     valid = numeric.notna().astype('int64')
-    return {'columns': columns, 'matrix': matrix.values.tolist(), 'method': method,
+    return {'columns': columns, 'matrix': matrix, 'method': method,
             'source_observation_count': len(df),
             'pair_observation_counts': (valid.T @ valid).values.tolist(),
             'missing_value_policy': 'Pairwise complete finite observations; undefined coefficients remain null.'}

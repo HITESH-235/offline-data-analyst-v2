@@ -76,12 +76,18 @@ def run_isolated(data_path: str, code_content: str, output_dir: str, table_name=
     px.defaults.color_discrete_sequence = palette
     from plotly.basedatatypes import BaseFigure
     captured_figures = []
-    original_write_html = BaseFigure.write_html
+    from app.analysis.chart_values import checked_plotly_json
+    original_write_html = pio.write_html
+
     def capture_html(figure, file, *args, **kwargs):
+        figure = figure if isinstance(figure, BaseFigure) else go.Figure(figure)
+        checked_plotly_json(figure)
         captured_figures.append(figure)
         kwargs['include_plotlyjs'] = True
-        return original_write_html(figure, os.path.join(output_dir, os.path.basename(str(file))), **kwargs)
-    BaseFigure.write_html = capture_html
+        path = os.path.join(output_dir, os.path.basename(str(file)))
+        return original_write_html(figure, path, *args, **kwargs)
+
+    pio.write_html = capture_html
     BaseFigure.show = lambda figure, *args, **kwargs: captured_figures.append(figure)
 
     # Record observations at plotting time; a raster image alone cannot prove its population.
@@ -149,9 +155,11 @@ def run_isolated(data_path: str, code_content: str, output_dir: str, table_name=
                 continue
             seen.add(id(figure))
             entry = {'kind': 'plotly', 'title': figure.layout.title.text or 'Generated chart', 'status': 'ready'}
+            payload = checked_plotly_json(figure)
             try:
                 figure_name = f'figure_{index}.json'
-                figure.write_json(os.path.join(output_dir, figure_name))
+                with open(os.path.join(output_dir, figure_name), 'w', encoding='utf-8') as output:
+                    output.write(payload)
                 entry['figure'] = figure_name
                 histograms=[]
                 for trace in figure.data:

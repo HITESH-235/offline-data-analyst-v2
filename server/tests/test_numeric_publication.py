@@ -614,6 +614,111 @@ class NumericPublication(Offline):
         self.assertEqual(error.exception.status_code,400)
         self.assertIn('Arithmetic requires numeric values',error.exception.detail)
 
+    def test_pearson_scale_and_undefined_values_in_reopened_chat(self):
+        import math
+
+        power = float.fromhex('0x1p+1022')
+        large_rows = [(power*n,-power*n) for n in (1,2,3)]
+        cases = [
+            ('small.csv','1e-100,2e-100\n2e-100,4e-100\n3e-100,6e-100',
+             [[1,1],[1,1]],[[3,3],[3,3]]),
+            ('large.csv','\n'.join(f'{x:.0f}.0,{y:.0f}.0' for x,y in large_rows),
+             [[1,-1],[-1,1]],[[3,3],[3,3]]),
+            ('missing.csv','1,2\n2,4\n3,\n,6',
+             [[1,1],[1,1]],[[3,2],[2,3]]),
+            ('constant.csv','1,4\n2,4\n3,4',
+             [[1,None],[None,None]],[[3,3],[3,3]]),
+            ('insufficient.csv','1,2\n2,\n,4',
+             [[1,None],[None,1]],[[2,1],[1,2]]),
+        ]
+        for source,rows,matrix,counts in cases:
+            (self.root/source).write_text('x,y\n'+rows+'\n')
+            self.profiles[source]=self.catalog['tables'][source]={'columns':['x','y']}
+            for preference in ('disabled','required'):
+                with self.subTest(source=source,chart=preference):
+                    plan={'source':{'tables':[source]},'outputs':[{'id':'matrix','kind':'correlation',
+                          'parameters':{'columns':['x','y']}}],'chart_scope':{'preference':preference}}
+                    response=self.send(plan,selected=source)
+                    self.assertEqual(response['analysis_status'],'complete',response['content'])
+                    stored=self.saved_table(response)
+                    actual=stored['correlation']
+                    self.assertEqual(actual,response['results']['correlation'])
+                    self.assertEqual(actual['pair_observation_counts'],counts)
+                    for observed, expected in zip(actual['matrix'],matrix,strict=True):
+                        for coefficient, target in zip(observed,expected,strict=True):
+                            if target is None:
+                                self.assertIsNone(coefficient)
+                            else:
+                                self.assertTrue(math.isclose(coefficient,target,rel_tol=1e-12))
+                    with Session(self.engine) as db:
+                        package=next(item['analysisPackage'] for item in list_saved_analyses('m2',db)
+                                     if item['id']==response['id'])
+                    self.assertEqual(len(package['charts']),int(preference=='required'))
+                    if package['charts']:
+                        self.assertEqual(package['charts'][0]['table_id'],package['tables'][0]['id'])
+
+    def test_pearson_arithmetic_failure_never_saves_a_matrix_or_chart(self):
+        source='failed.csv'
+        (self.root/source).write_text('x,y\n1,2\n2,4\n3,6\n')
+        self.profiles[source]=self.catalog['tables'][source]={'columns':['x','y']}
+        for preference in ('disabled','required'):
+            plan={'source':{'tables':[source]},'outputs':[{'id':'matrix','kind':'correlation',
+                  'parameters':{'columns':['x','y']}}],'chart_scope':{'preference':preference}}
+            if preference == 'required':
+                summary = self.aggregate('x',operation='count',source=source)['outputs'][0]
+                plan['outputs'].insert(0,summary)
+            # Return a nonfinite result even without NumPy raising a warning.
+            with patch('app.analysis.correlation.np.dot',return_value=float('nan')):
+                response=self.send(plan,selected=source)
+            self.reject(response,'Pearson correlation arithmetic failed')
+            self.assertNotIn('results',response)
+        with Session(self.engine) as db:
+            self.assertEqual(list_saved_analyses('m2',db),[])
+
+    def test_standalone_chart_refuses_unsafe_browser_integers_and_reopens_normal_html(self):
+        import base64
+        import struct
+        from pathlib import Path
+        from app.api.v1.analysis import generate_chart
+
+        request={'project_id':'m2','dataset_id':'chart.json','chart_type':'bar','x':'item','y':'amount'}
+        path=self.root/'chart.json'
+        path.write_text('[{"item":"a","amount":9007199254740992},{"item":"b","amount":9007199254740993}]')
+        with Session(self.engine) as db,self.assertRaises(HTTPException) as error:
+            generate_chart(request,db)
+        self.assertEqual(error.exception.status_code,400)
+        self.assertIn('display safely',error.exception.detail)
+        self.assertFalse(list(self.root.rglob('*.html')))
+
+        path.write_text('[{"item":"a","amount":3.25},{"item":"b","amount":4.75}]')
+        with Session(self.engine) as db:
+            result=generate_chart(request,db)
+        html=Path(result['chart_path']).read_text()
+        # Read the trace array from the actual Plotly.newPlot call.
+        call=html.rsplit('Plotly.newPlot(',1)[1]
+        _, end=json.JSONDecoder().raw_decode(call.lstrip())
+        traces,_=json.JSONDecoder().raw_decode(call.lstrip()[end+1:].lstrip())
+        values=traces[0]['y']
+        if isinstance(values,dict):
+            self.assertEqual(values['dtype'],'f8')
+            values=list(struct.unpack('<dd',base64.b64decode(values['bdata'])))
+        self.assertEqual(values,[3.25,4.75])
+
+    def test_sandbox_plotly_serializer_rejects_unsafe_generated_coordinates(self):
+        from app.sandbox.runner import SandboxRunner
+
+        (self.root/'plot.csv').write_text('x,y\n1,4\n2,8\n')
+        code = 'fig = go.Figure(go.Bar(x=["a","b"], y=[9007199254740992,9007199254740993]))'
+        scripts = [code, code+'\nfig.write_html("output_chart.html")',
+                   'import plotly.io as pio\npio.write_html('+
+                   code.removeprefix('fig = ')+', "output_chart.html")']
+        for script in scripts:
+            result = SandboxRunner.run_code('plot.csv',script,'m2')
+            self.addCleanup(SandboxRunner.cleanup,result)
+            self.assertFalse(result['success'],result)
+            self.assertIn('display safely',result['error'])
+        self.assertFalse(list(self.root.rglob('*.html')))
+
     def test_direct_xlsx_keeps_text_cells_out_of_arithmetic(self):
         from openpyxl import Workbook, load_workbook
 
