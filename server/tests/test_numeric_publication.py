@@ -236,3 +236,162 @@ class NumericPublication(Offline):
         for draft,scope in cases:
             with self.subTest(draft=draft):
                 self.reject(self.send(draft,approved=scope),'differs from the user-authorized')
+
+    def test_measure_reply_cannot_authorize_scope(self):
+        coast = self.aggregate('weight', group_by=['zone'],
+                               filters=[{'column':'zone','operator':'==','value':'Coast'}])
+        coast['chart_scope']['preference'] = 'required'
+        def send(question, draft):
+            with Session(self.engine) as db, patch('app.llm.client.OllamaClient.call_model',
+                                                   return_value=json.dumps(draft)):
+                return process_chat_message(ChatRequest(project_id='m2',dataset_id=self.source,
+                    message=question),db,lambda _:None)[0]
+
+        initial = send('Sum the measure across every lot.', {
+            'intent':'SIMPLE','context_action':'clarify',
+            'clarification_options':{'weight':coast,'volume':self.aggregate('volume')},
+        })
+        self.assertEqual(initial['analysis_status'],'clarification')
+        reply = 'Do not run the weight option. I reject the Coast filter.'
+        with patch('app.services.planned_analysis.run') as run:
+            proposal = send(reply, {'intent':'SIMPLE','context_action':'clarify',
+                                    'clarification_reply':{'choice':'weight'}})
+        run.assert_not_called()
+        self.assertEqual(proposal['analysis_status'],'clarification')
+        self.assertIn('Coast',proposal['content'])
+        for key in ('results','analysis_package','scope_authority','calculation'):
+            self.assertNotIn(key,proposal)
+        with Session(self.engine) as db:
+            self.assertEqual(list_saved_analyses('m2',db),[])
+        with sqlite3.connect(self.database) as sql:
+            expected = sql.execute("SELECT SUM(weight) FROM lots WHERE zone='Coast'").fetchone()[0]
+        completed = self.choose(proposal)
+        self.assertEqual(completed['analysis_status'],'complete',completed['content'])
+        self.assertEqual(completed['analysis_package']['scope_authority'],'confirmed_choice')
+        self.assertEqual(completed['results']['data'],[{'zone':'Coast','Value':expected}])
+        self.assertTrue(completed['analysis_package']['charts'])
+        with self.assertRaises(HTTPException) as error:
+            self.choose(proposal)
+        self.assertEqual(error.exception.status_code,409)
+
+    def test_file_numeric_predicates_use_exact_sqlite_selection(self):
+        from app.analysis.filtering import filter_data
+        from app.services.dataset_manager import DatasetManager
+
+        boundary = 2**53
+        rows = [(1,boundary+1,float(boundary),7),(2,42,42.5,13),
+                (3,None,42.5,17),(4,41,None,19),(5,boundary,float(boundary),23)]
+        columns = ('id','ival','rval','amount')
+        cases = [
+            ('rval','==',{'value':boundary+1},'rval=?',(boundary+1,)),
+            ('rval','in',{'value':[boundary+1,42.5]},'rval IN (?,?)',(boundary+1,42.5)),
+            ('ival','>',{'value':float(boundary)},'ival>?',(float(boundary),)),
+            ('ival','<',{'value':41.5},'ival<?',(41.5,)),
+            ('ival','==',{'value_column':'rval'},'ival=rval',()),
+            ('ival','>',{'value_column':'rval'},'ival>rval',()),
+            ('rval','>',{'value_column':'ival'},'rval>ival',()),
+        ]
+        with sqlite3.connect(':memory:') as sql:
+            sql.execute('CREATE TABLE readings(id INT, ival INT, rval REAL, amount INT)')
+            sql.executemany('INSERT INTO readings VALUES(?,?,?,?)', rows)
+            for name, contents in [
+                ('readings.csv',','.join(columns)+'\n'+'\n'.join(','.join(
+                    '' if item is None else str(item) for item in row) for row in rows)),
+                ('readings.json', json.dumps([dict(zip(columns,row)) for row in rows])),
+            ]:
+                (self.root/name).write_text(contents)
+                self.profiles[name]=self.catalog['tables'][name]={'columns':list(columns)}
+                frame=DatasetManager.load_dataset_dataframe(DatasetManager.get_dataset(None,name))
+                for column,operator,operand,expression,values in cases:
+                    with self.subTest(name=name, predicate=expression, values=values):
+                        expected=sql.execute(f'SELECT id,amount FROM readings WHERE {expression} ORDER BY id',
+                                             values).fetchall()
+                        predicate=dict(column=column,operator=operator,value_type='number',**operand)
+                        self.assertEqual(filter_data(frame,[predicate])['id'].tolist(),[row[0] for row in expected])
+                        plan=self.aggregate('amount',source=name,filters=[predicate])
+                        result=self.send(plan,approved=plan,selected=name)
+                        self.assertEqual(result['analysis_status'],'complete',result['content'])
+                        self.assertEqual(result['results']['source_observation_count'],len(expected))
+                        self.assertEqual(result['results']['data'],
+                                         [{'Value':sum(row[1] for row in expected) if expected else None}])
+
+        for name, contents in [
+            ('mixed.csv','reading,amount\n9007199254740993,7\n9007199254740992.0,13\n'),
+            ('mixed.json','[{"reading":9007199254740993,"amount":7},{"reading":9007199254740992.0,"amount":13}]'),
+            ('lossy.csv','reading,amount\n9007199254740993.0,7\n'),
+            ('lossy.json','[{"reading":9007199254740993.0,"amount":7}]'),
+        ]:
+            (self.root/name).write_text(contents)
+            self.profiles[name]=self.catalog['tables'][name]={'columns':['reading','amount']}
+            plan=self.aggregate('amount',source=name,filters=[
+                {'column':'reading','operator':'==','value':boundary+1,'value_type':'number'}])
+            result=self.send(plan,approved=plan,selected=name)
+            if name.startswith('lossy'):
+                self.reject(result,'without losing precision')
+            else:
+                self.assertEqual(result['analysis_status'],'complete',result['content'])
+                self.assertEqual(result['results']['data'],[{'Value':7}])
+
+    def test_calendar_expression_and_comparisons_respect_documented_units(self):
+        def plan(kind, parameters):
+            return {'source':{'tables':[self.source]},
+                    'outputs':[{'id':'report','kind':kind,'parameters':parameters}],
+                    'chart_scope':{'preference':'required' if kind=='calendar_aggregate' else 'disabled'}}
+
+        calendar = plan('calendar_aggregate',{'date_column':'day','years':[2025],'grain':'year',
+            'metric':{'name':'Scaled weight','aggregation':'sum',
+                      'expression':{'op':'multiply','args':[{'column':'weight'},{'value':2}]}}})
+        wrong = copy.deepcopy(calendar)
+        wrong['outputs'][0]['parameters']['metric']['unit'] = 'L'
+        self.reject(self.choose(self.send(wrong)),'conflicts with the documented unit')
+        valid = self.choose(self.send(calendar))
+        with sqlite3.connect(self.database) as sql:
+            expected = sql.execute('SELECT SUM(weight*2) FROM lots').fetchone()[0]
+        self.assertEqual(valid['analysis_status'],'complete',valid['content'])
+        self.assertEqual(valid['results']['data'],[{'Year':'2025','Scaled weight':expected}])
+        self.assertEqual(self.saved_table(valid)['units'],{'Scaled weight':'kg'})
+
+        comparison = {'column':'weight','value_column':'volume','operator':'>','value_type':'number'}
+        wrong = plan('comparison_summary',comparison)
+        self.reject(self.send(wrong,approved=wrong),'incompatible documented units')
+        with Session(self.engine) as db, self.assertRaises(HTTPException) as error:
+            execute_analysis_plan({'dataset_id':self.source,'plan':{'comparison_summary':comparison}},db)
+        self.assertEqual(error.exception.status_code,400)
+        self.assertIn('incompatible documented units',error.exception.detail)
+
+        with sqlite3.connect(self.database) as sql:
+            sql.executescript('ALTER TABLE lots ADD COLUMN threshold INTEGER; UPDATE lots SET threshold=5;')
+            expected = sql.execute('SELECT SUM(weight>threshold) FROM lots').fetchone()[0]
+        profile = self.profiles[self.source]
+        profile['columns'].append('threshold')
+        profile['documented_semantics']['units']['threshold'] = 'kg'
+        result = self.send(plan('comparison_summary',{**comparison,'value_column':'threshold'}))
+        self.assertEqual(result['analysis_status'],'complete',result['content'])
+        self.assertEqual(result['results']['comparison_audit']['matched_count'],expected)
+        self.assertEqual(self.saved_table(result)['units'],{'Matched Percentage':'%'})
+
+    def test_direct_xlsx_keeps_text_cells_out_of_arithmetic(self):
+        from openpyxl import Workbook, load_workbook
+
+        for name, values, cell_type in [('text.xlsx',('010','20'),'s'),('numbers.xlsx',(10,20),'n')]:
+            path = self.root/name
+            workbook = Workbook()
+            workbook.active.append(['reading'])
+            for value in values:
+                workbook.active.append([value])
+            workbook.save(path)
+            workbook.close()
+            workbook = load_workbook(path,read_only=True)
+            self.assertEqual([(row[0].value,row[0].data_type) for row in
+                              workbook.active.iter_rows(min_row=2)],[(value,cell_type) for value in values])
+            workbook.close()
+            parameters = self.aggregate('reading')['outputs'][0]['parameters']
+            request = {'dataset_id':name,'plan':{'aggregation':parameters}}
+            with Session(self.engine) as db:
+                if cell_type == 's':
+                    with self.assertRaises(HTTPException) as error:
+                        execute_analysis_plan(request,db)
+                    self.assertEqual(error.exception.status_code,400)
+                    self.assertIn('Arithmetic requires numeric values',error.exception.detail)
+                else:
+                    self.assertEqual(execute_analysis_plan(request,db)['data'],[{'Value':sum(values)}])

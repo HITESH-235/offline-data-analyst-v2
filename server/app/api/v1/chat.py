@@ -221,6 +221,7 @@ def process_chat_message(request, db, emit):
     requested_analysis=None
     measure_choice=None
     scope_authority=None
+    choice_needs_confirmation=False
     try:
         from app.analysis.operations import validate_plan
         from app.services.analysis_context import load_context
@@ -249,9 +250,12 @@ def process_chat_message(request, db, emit):
             requested_analysis,clarification_text,state=resolve_clarification(plan_response,history,user_msg,dataset_id)
             if requested_analysis and measure_choice:
                 question = measure_choice['question']
+                dataset_id = measure_choice.get('dataset_id', dataset_id)
                 choice = (plan_response.get('clarification_reply') or {}).get('choice')
-                if choice in measure_choice.get('disclosed_choices',[]):
-                    scope_authority='resolved_choice_reply'
+                choice_needs_confirmation = (
+                    choice in measure_choice.get('disclosed_choices', [])
+                    or needs_confirmation(requested_analysis, dataset_id)
+                )
             if not requested_analysis:
                 measure_choice=state
             action='standalone' if requested_analysis else 'clarify'
@@ -279,10 +283,10 @@ def process_chat_message(request, db, emit):
             if selection:
                 if state.get('kind')=='analysis_scope' or request.option_id in state.get('disclosed_choices',[]):
                     scope_authority='confirmed_choice'
-            elif request.authorized_analysis is not None:
+            elif request.authorized_analysis is not None and not choice_needs_confirmation:
                 verify_client_plan(requested_analysis,request.authorized_analysis,history=history,reference=reference)
                 scope_authority='structured_request'
-            if (not scope_authority and needs_confirmation(requested_analysis,dataset_id,baseline)):
+            if choice_needs_confirmation or (not scope_authority and needs_confirmation(requested_analysis,dataset_id,baseline)):
                 clarification_text,measure_choice=proposal(requested_analysis,question,dataset_id)
                 agent_result={'type':'text','content':clarification_text,
                               'clarification_required':True,'analysis_status':'clarification'}

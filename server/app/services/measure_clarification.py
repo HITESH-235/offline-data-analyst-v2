@@ -136,18 +136,22 @@ def resolve_clarification(envelope, history, question, dataset_id=None):
 
     fields = ', '.join(f'`{field}`' for field in state['options'])
     if state['prompts'] >= 2:
-        return None, prefix + f'To run this report, specify one of these measures: {fields}.', state
-    prompt = envelope.get('clarification') if not state['prompts'] else None
-    if not prompt or not all(field in prompt for field in state['options']):
-        prompt = f'Which measure should this report use? Available measures: {fields}.'
-    if not state['prompts']:
+        prompt = f'To run this report, specify one of these measures: {fields}.'
+    else:
+        prompt = envelope.get('clarification') if not state['prompts'] else None
+        if not prompt or not all(field in prompt for field in state['options']):
+            prompt = f'Which measure should this report use? Available measures: {fields}.'
+    if not state['prompts'] or state.get('disclosed_choices'):
         from app.services.publication_scope import disclosure, needs_confirmation
-        scopes = [(name,disclosure(plan)) for name,plan in state['options'].items()
-                  if needs_confirmation(plan,state.get('dataset_id'))]
+        choices = state.get('disclosed_choices')
+        if choices is None:
+            choices = [name for name,plan in state['options'].items()
+                       if needs_confirmation(plan,state.get('dataset_id'))]
+        scopes = [(name,disclosure(state['options'][name])) for name in choices]
         if scopes:
             if sum(len(text) for _,text in scopes)>12000:
                 raise ValueError('The proposed choice scopes exceed the confirmation limit.')
-            prompt += '\n\nSelecting a measure also approves its proposed scope.\n\n' + '\n\n'.join(
+            prompt += '\n\nUse a measure button to approve the scope shown for that option.\n\n' + '\n\n'.join(
                 f'**{name}**\n\n{text}' for name,text in scopes)
-            state = {**state,'disclosed_choices':[name for name,_ in scopes]}
-    return None, prefix + prompt, {**state, 'prompts': state['prompts'] + 1}
+            state = {**state,'disclosed_choices':choices}
+    return None, prefix + prompt, {**state, 'prompts': min(state['prompts'] + 1, 2)}

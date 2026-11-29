@@ -123,6 +123,13 @@ class MeasureClarificationTest(Offline):
                                              option_id=option_id)
             return process_chat_message(request, db, emit)[0]
 
+    def confirm_reply(self):
+        proposal = self.reply(choice='accepted')
+        self.assertEqual(proposal['analysis_status'], 'clarification')
+        self.assertIn('lodged', proposal['content'])
+        self.assertNotIn('calculation', proposal)
+        return self.select(proposal['id'], 'run_report')
+
     def test_click_restores_public_choices_and_runs_original_report_without_models(self):
         first = self.open_choice(qualified=True, omit_units=True)
         with Session(self.engine) as db:
@@ -214,7 +221,7 @@ class MeasureClarificationTest(Offline):
         self.assertNotIn('calculation', first)
         state = self.state()
         self.assertEqual(state['prompts'], 1)
-        self.assert_accepted_report(self.reply(choice='accepted'), state['options']['accepted']['outputs'][0])
+        self.assert_accepted_report(self.confirm_reply(), state['options']['accepted']['outputs'][0])
 
     def test_provider_failure_leaves_the_choice_available(self):
         self.open_choice()
@@ -225,7 +232,7 @@ class MeasureClarificationTest(Offline):
                                                          message='Use accepted deposits.'), db, lambda *_: None)
         self.assertNotIn('results', result)
         self.assertEqual(self.state(), state)
-        self.assert_accepted_report(self.reply(choice='accepted'), state['options']['accepted']['outputs'][0])
+        self.assert_accepted_report(self.confirm_reply(), state['options']['accepted']['outputs'][0])
 
     def test_limit_stops_reasking_but_later_valid_reply_runs(self):
         self.open_choice()
@@ -242,7 +249,7 @@ class MeasureClarificationTest(Offline):
         self.assertNotIn('?', self.open_choice()['content'])
         self.assertEqual(self.state()['prompts'], 2)
         locked_output = self.state()['options']['accepted']['outputs'][0]
-        self.assert_accepted_report(self.reply(choice='accepted'), locked_output)
+        self.assert_accepted_report(self.confirm_reply(), locked_output)
 
     def test_choice_accepts_the_executor_owned_qualified_reference(self):
         result = self.open_choice(qualified=True)
@@ -251,7 +258,7 @@ class MeasureClarificationTest(Offline):
         locked_measure, = locked_output['parameters']['measures']
         self.assertEqual(locked_measure['column'], self.deposits + '.accepted')
         locked_measure['column'] = 'accepted'
-        self.assert_accepted_report(self.reply(choice='accepted'), locked_output)
+        self.assert_accepted_report(self.confirm_reply(), locked_output)
 
     def test_standalone_result_clears_pending_choice(self):
         self.open_choice()

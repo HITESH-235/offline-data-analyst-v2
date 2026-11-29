@@ -142,14 +142,26 @@ class DatasetManager:
         if ext == "csv":
             from app.analysis.checked_numeric import read_numeric_csv
             return read_numeric_csv(filepath, nrows=nrows)
-        elif ext == "xlsx":
-            return pd.read_excel(filepath, nrows=nrows)
-        elif ext == "json":
-            import json
+        elif ext in {"xlsx", "json"}:
             from app.analysis.joined_aggregation import preserve_source_series
-            with open(filepath, encoding='utf-8') as source:
-                df = pd.DataFrame(json.load(source), dtype=object).apply(
-                    lambda column: preserve_source_series(column.tolist(), index=column.index))
+            if ext == "xlsx":
+                df = pd.read_excel(filepath, nrows=nrows, dtype=object)
+            else:
+                import json
+                from app.analysis.checked_numeric import parse_source_real
+                with open(filepath, encoding='utf-8') as source:
+                    df = pd.DataFrame(json.load(source, parse_float=parse_source_real,
+                                               parse_constant=parse_source_real), dtype=object)
+
+            def preserve_column(column):
+                values = [None if pd.api.types.is_scalar(value) and pd.isna(value) else value for value in column]
+                observed = [value for value in values if value is not None]
+                if ext == "xlsx" and observed and all(isinstance(value, datetime) for value in observed):
+                    return pd.to_datetime(column)
+                return preserve_source_series(values, index=column.index)
+
+            df = df.apply(preserve_column)
+            df.attrs['exact_file_values'] = True
             return df.head(nrows) if nrows else df
         elif ext in ["db", "sqlite"]:
             raise ValueError('Select a concrete SQLite table using database::table; no default or first table is selected.')

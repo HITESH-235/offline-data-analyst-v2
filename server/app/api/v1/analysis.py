@@ -26,9 +26,13 @@ def execute_analysis_plan(
         evidence = {}
         evidence_kind = None
         plan = AnalysisEngine.normalize_plan(plan)
-        for kind in ('aggregation','calendar_aggregate','statistics'):
+        for kind in ('aggregation','calendar_aggregate','statistics','comparison_summary','filters'):
             if kind in plan:
                 parameters = plan[kind]
+                if kind=='filters':
+                    bind_units('filtering', validate('filtering', {'filters':parameters}), {'tables':[dataset_id]},
+                               MetadataService.get_catalog_index().get('tables',{}))
+                    continue
                 if kind=='statistics' and isinstance(parameters,dict) and 'statistics' not in parameters:
                     from app.analysis.statistics import DEFAULT_STATISTICS
                     parameters = {**parameters,'statistics':list(DEFAULT_STATISTICS)}

@@ -37,15 +37,17 @@ def _sqlite_storage_filter(series, column, operator, kind, values):
     return series.map(lambda item: type(item) in types and item in literals)
 
 
-def _sqlite_numeric_literal(series, operator, values):
+def _numeric_literal(series, operator, values):
     """Use a native comparison when the bound literals fit the column losslessly."""
     if series.dtype.kind == 'i':
         compatible = all(-SQLITE_INTEGER_LIMIT <= value < SQLITE_INTEGER_LIMIT and
                          (type(value) is int or value.is_integer()) for value in values)
         convert = int
-    else:
+    elif series.dtype.kind == 'f':
         compatible = all(type(value) is float or abs(value) <= EXACT_FLOAT_INTEGER for value in values)
         convert = float
+    else:
+        compatible = False
     if compatible:
         literals = [convert(value) for value in values]
         return series.isin(literals) if operator == 'in' else COMPARISONS[operator](series, literals[0])
@@ -59,18 +61,28 @@ def _sqlite_numeric_literal(series, operator, values):
         def matches(item):
             return compare(item, value)
 
-    return pd.Series((item is not pd.NA and matches(item) for item in series.astype(object)),
+    return pd.Series((pd.notna(item) and matches(item) for item in series.astype(object)),
                      index=series.index, dtype=bool)
 
 
-def _sqlite_numeric_columns(left, right, compare):
-    if left.dtype.kind != right.dtype.kind:
+def _numeric_columns(left, right, compare):
+    compare_objects = left.dtype.kind == 'O' or right.dtype.kind == 'O'
+    if not compare_objects and left.dtype.kind != right.dtype.kind:
         integers = left if left.dtype.kind == 'i' else right
-        if ((integers < -EXACT_FLOAT_INTEGER) | (integers > EXACT_FLOAT_INTEGER)).any():
-            return pd.Series((a is not pd.NA and b is not pd.NA and compare(a, b)
-                              for a, b in zip(left.astype(object), right.astype(object))),
-                             index=left.index, dtype=bool)
+        compare_objects = ((integers < -EXACT_FLOAT_INTEGER) | (integers > EXACT_FLOAT_INTEGER)).any()
+    if compare_objects:
+        return pd.Series((pd.notna(a) and pd.notna(b) and compare(a, b)
+                          for a, b in zip(left.astype(object), right.astype(object))),
+                         index=left.index, dtype=bool)
     return compare(left, right)
+
+
+def _numeric_column(df, series):
+    if is_numeric_dtype(series):
+        return True
+    return (df.attrs.get('exact_file_values') and series.dtype.kind == 'O'
+            and series.dropna().map(
+                lambda item: type(item) is int or type(item) is float and math.isfinite(item)).all())
 
 
 def _predicate(df, condition):
@@ -117,14 +129,14 @@ def _predicate(df, condition):
             raise ValueError(f'Column {column!r} is not boolean.')
         if not all(isinstance(item, bool) for item in values) or operator not in ('==','!=','in'):
             raise ValueError('Boolean filters require boolean values and ==, !=, or in.')
-    elif is_numeric_dtype(series) or kind == 'number':
-        if not is_numeric_dtype(series):
+    elif _numeric_column(df, series) or kind == 'number':
+        if not _numeric_column(df, series):
             raise ValueError(f'Column {column!r} is not numeric.')
         if operator == 'contains' or not all(type(item) is int or (type(item) is float and math.isfinite(item))
                                              for item in values):
             raise ValueError(f'Numeric filter on {column!r} requires finite JSON numbers, not expressions or text.')
-        if df.attrs.get('sqlite_join_values'):
-            return (_sqlite_numeric_literal(series, operator, values) & series.notna()).fillna(False)
+        if df.attrs.get('sqlite_join_values') or df.attrs.get('exact_file_values'):
+            return (_numeric_literal(series, operator, values) & series.notna()).fillna(False)
     elif operator == 'contains':
         if not isinstance(value, str):
             raise ValueError('contains requires a string value.')
@@ -154,12 +166,12 @@ def column_comparison(df,condition):
     if kind=='date':
         a,b=parse_dates(a,left),parse_dates(b,right)
         if part=='date':a,b=a.dt.normalize(),b.dt.normalize()
-    elif kind in (None,'number') and is_numeric_dtype(a) and is_numeric_dtype(b):
+    elif kind in (None,'number') and _numeric_column(df, a) and _numeric_column(df, b):
         if part:raise ValueError('date_part requires value_type=date.')
     else:raise ValueError('Column references require numeric columns or explicit value_type=date. Strings remain literal values unless value_column is supplied.')
     compare = COMPARISONS[op]
-    if kind != 'date' and df.attrs.get('sqlite_join_values'):
-        mask = _sqlite_numeric_columns(a, b, compare)
+    if kind != 'date' and (df.attrs.get('sqlite_join_values') or df.attrs.get('exact_file_values')):
+        mask = _numeric_columns(a, b, compare)
     else:
         mask = compare(a, b)
     return (mask & a.notna() & b.notna()).fillna(False)

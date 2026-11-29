@@ -1,7 +1,9 @@
 """Arithmetic on validated source numbers, with explicit precision limits."""
 import math
+from decimal import Decimal
 from numbers import Integral, Real
 from operator import add, mul, sub
+import re
 
 import pandas as pd
 from pandas.api.types import is_float_dtype, is_integer_dtype
@@ -115,24 +117,33 @@ def check_display_values(value):
         display_number(value)
 
 
+def parse_source_real(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError('Source real value is outside the finite numeric range.')
+    if value.is_integer() and Decimal(token) != Decimal.from_float(value):
+        raise ValueError('Source real value cannot be represented without losing precision.')
+    return value
+
+
 def read_numeric_csv(path, *, nrows=None):
-    # Parsing a column of integer and real tokens as floats can lose an
-    # integer before calculation even starts. Keep risky columns as objects.
+    from app.analysis.joined_aggregation import preserve_source_series
+
+    integer = re.compile(r'[+-]?[0-9]+')
+    numeric = re.compile(r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?')
     frame = pd.read_csv(path, nrows=nrows, dtype='string')
     for column, raw in frame.items():
-        try:
-            parsed = pd.to_numeric(raw, errors='raise', dtype_backend='numpy_nullable')
-        except ValueError:
+        tokens = raw.str.strip()
+        observed = tokens.dropna()
+        if len(observed) and observed.str.fullmatch(numeric).all():
+            # Interpret each token before choosing a column dtype so an integer
+            # next to a real value cannot be rounded by column-wide inference.
+            values = [None if pd.isna(token) else int(token) if integer.fullmatch(token)
+                      else parse_source_real(token) for token in tokens]
+            frame[column] = preserve_source_series(values, index=raw.index)
+        elif len(observed):
             values = raw.str.lower()
             if values.dropna().isin(['true','false']).all():
                 frame[column] = values.map({'true':True,'false':False}).astype('boolean')
-            continue
-        if is_float_dtype(parsed):
-            stripped = raw.str.strip()
-            integers = stripped.str.fullmatch(r'[+-]?[0-9]+',na=False)
-            long_integers = stripped[integers & (stripped.str.len() >= 16)]
-            if any(abs(int(token)) > DISPLAY_INTEGER_MAX for token in long_integers):
-                parsed = pd.Series([None if pd.isna(token) else int(token) if integer else float(token)
-                                    for token,integer in zip(stripped,integers)], dtype=object,index=raw.index)
-        frame[column] = parsed
+    frame.attrs['exact_file_values'] = True
     return frame

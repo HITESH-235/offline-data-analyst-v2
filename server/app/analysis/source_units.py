@@ -62,6 +62,32 @@ def bind_units(kind, parameters, source, catalog, *, origins=None, user_authorit
     """Return execution parameters and independently sourced unit/scale evidence."""
     bound = deepcopy(parameters)
     evidence = {}
+    def resolve(column, table):
+        return origins.get(column) if origins is not None else (table, column)
+
+    def column_unit(column, table):
+        origin = resolve(column, table)
+        return documented_unit(catalog, *origin) if origin else None
+
+    def check_comparisons(predicates, table):
+        for predicate in predicates:
+            if not predicate.get('value_column') or predicate.get('value_type') == 'date':
+                continue
+            left = column_unit(predicate['column'], table)
+            right = column_unit(predicate['value_column'], table)
+            if left and right and left != right:
+                raise ValueError(f'Comparison operands have incompatible documented units: {left!r} and {right!r}.')
+
+    table = source['tables'][0]
+    check_comparisons([*bound.get('filters', []), *bound.get('eligibility_filters', [])], table)
+    if kind == 'comparison_summary':
+        check_comparisons([bound], table)
+    elif kind == 'entity_comparison':
+        check_comparisons([bound['comparison']], bound['population_table'])
+    elif kind == 'entity_rollup':
+        for child in bound['children']:
+            check_comparisons(child.get('filters', []), child['table'])
+
     for fields, label, inputs, counting, preserves in _claims(kind,bound,source,origins):
         stated = (fields.get('unit') or '').strip()
         divisor = fields.get('divide_by')
@@ -75,11 +101,8 @@ def bind_units(kind, parameters, source, catalog, *, origins=None, user_authorit
         if kind=='statistics' and len({item['unit'] for item in sources})>1:
             raise ValueError('Statistics with different documented units need separate outputs.')
         if kind in {'calendar_aggregate','entity_comparison'} and fields.get('expression'):
-            table = bound.get('observations_table',source['tables'][0])
-            def column_unit(column):
-                origin = origins.get(column) if origins is not None else (table,column)
-                return documented_unit(catalog,*origin) if origin else None
-            _check_expression_units(fields['expression'],column_unit)
+            expression_table = bound.get('observations_table', table)
+            unit = _check_expression_units(fields['expression'], lambda column: column_unit(column, expression_table))
         if divisor is not None:
             if not user_authority or len(sources)!=1:
                 raise ValueError('Conversion needs a user-authorized divisor and an exact source column.')
