@@ -414,6 +414,8 @@ class NumericPublication(Offline):
 
     def test_raw_plan_predicate_contract(self):
         import asyncio
+        from decimal import Decimal
+        from app.models.chat import DBChatHistory
         from fastapi import FastAPI
         from app.api.v1.analysis import router as analysis_router
         from app.api.v1.chat import router as chat_router
@@ -443,22 +445,27 @@ class NumericPublication(Offline):
             ('==','1.00000000000000001',None),
             ('in','[0.10000000000000001]',None),
             ('>','100000000000000001e-17',None),
-            ('==','0.1',None),
+            ('==','0.1',[5]),
+            ('==','19.99',[6]), ('==','19.990',[6]), ('==','1999e-2',[6]),
+            ('==','19.990000000000002',[7]), ('==','2.35',[8]),
+            ('==','9223372036854775807.0',[9]), ('==','-9223372036854775808.0',[10]),
             ('==','9007199254740993.0',[4]),
             ('==','9007199254740993',[4]),
             ('==','1',[1]), ('==','1.0',[1]), ('==','1e0',[1]),
             ('==','0.125',[2]), ('in','[0.125,1e0]',[1,2]),
-            ('>','0.125',[1,3,4]),
+            ('>','0.125',[1,3,4,6,7,8,9]),
         ]
 
         def insert_token(value, token):
             return json.dumps(value).replace('"raw_token"',token)
 
+        readings = ['1','0.125','9007199254740992.0','9007199254740993','0.1',
+                    '19.99','19.990000000000002','2.35','9223372036854775807','-9223372036854775808']
+        csv_rows = [f'{i},{token}' for i,token in enumerate(readings,1)]
+        json_rows = [f'{{"id":{i},"reading":{token}}}' for i,token in enumerate(readings,1)]
         for source, contents in [
-            ('predicates.csv','id,reading\n1,1\n2,0.125\n3,9007199254740992.0\n4,9007199254740993\n5,0.1\n'),
-            ('predicates.json','[{"id":1,"reading":1},{"id":2,"reading":0.125},'
-                               '{"id":3,"reading":9007199254740992.0},'
-                               '{"id":4,"reading":9007199254740993},{"id":5,"reading":0.1}]'),
+            ('predicates.csv','id,reading\n'+'\n'.join(csv_rows)),
+            ('predicates.json','['+','.join(json_rows)+']'),
         ]:
             (self.root/source).write_text(contents)
             self.profiles[source] = self.catalog['tables'][source] = {'columns':['id','reading']}
@@ -497,7 +504,6 @@ class NumericPublication(Offline):
                         if ids is None:
                             self.reject(pending,'without changing its value')
                             self.assertNotIn('clarification',pending['analysis_status'])
-                            from app.models.chat import DBChatHistory
                             with Session(self.engine) as db:
                                 record = db.get(DBChatHistory,pending['id'])
                                 metadata = json.loads(record.metadata_json)
@@ -510,6 +516,12 @@ class NumericPublication(Offline):
                             result = self.choose(pending)
                             self.assertEqual(result['analysis_status'],'complete',result['content'])
                             self.assertEqual([row['id'] for row in self.saved_table(result)['data']],ids)
+                            expected = json.loads(token,parse_float=Decimal)
+                            with Session(self.engine) as db:
+                                record = db.get(DBChatHistory,result['id'])
+                                metadata = json.loads(record.metadata_json,parse_float=Decimal)
+                            saved_plan = metadata['analysis_context']['plan']
+                            self.assertEqual(saved_plan['outputs'][0]['parameters']['filters'][0]['value'],expected)
 
     def test_file_numeric_predicates_match_sqlite_for_896_cases(self):
         from app.analysis.filtering import filter_data

@@ -40,9 +40,12 @@ def _predicate_number(value):
         if Decimal.from_float(result) != value:
             _reject(value)
         return int(value)
-    # Saving and reopening use ordinary JSON. Reject a value if that encoder
-    # would write a different decimal, even when the in-memory float is exact.
-    if Decimal.from_float(result) != value or Decimal(str(result)) != value:
+    # A fractional predicate denotes a decimal in the shortest round-trip
+    # binary64 vocabulary. Admit it only if the float's canonical JSON
+    # spelling denotes exactly the input decimal. Thus 19.990 and 1999e-2
+    # store as 19.99, while a distinct literal that rounds to 19.99 is rejected.
+    # With a binary64 source, compare the corresponding stored float exactly.
+    if Decimal(str(result)) != value:
         _reject(value)
     return result
 

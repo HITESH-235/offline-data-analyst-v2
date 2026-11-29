@@ -38,7 +38,12 @@ def _sqlite_storage_filter(series, column, operator, kind, values):
 
 
 def _numeric_literal(series, operator, values):
-    """Use a native comparison when the bound literals fit the column losslessly."""
+    """Compare the stored binary64 values exactly, with no rounding or tolerance.
+
+    A fractional JSON literal reaches here only when its decimal round-trips
+    through binary64 unchanged. Source floats are compared as stored. Keep
+    integer comparisons exact even when a column contains binary64 values.
+    """
     if series.dtype.kind == 'i':
         compatible = all(-SQLITE_INTEGER_LIMIT <= value < SQLITE_INTEGER_LIMIT and
                          (type(value) is int or value.is_integer()) for value in values)
