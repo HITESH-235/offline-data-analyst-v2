@@ -384,8 +384,6 @@ def _process_chat_message(request, db, emit, dataset_evidence):
             **({'measure_choice':measure_choice} if measure_choice else {}),
             **({'requirements':completion_contract} if intent=='COMPLEX' else {})}
     if agent_result.get('analysis_package'):metadata['analysis_package']=agent_result['analysis_package']
-    if not failed and agent_result.get('analysis_status') == 'complete':
-        metadata['dataset_context'] = agent_result['dataset_context'] = dataset_evidence
     if agent_result.get('analysis_status'):metadata['analysis_status']=agent_result['analysis_status']
     if agent_result.get('scalar_answer'):metadata['scalar_answer']=True
     if context_resolution:metadata['context_resolution']=context_resolution
@@ -403,6 +401,11 @@ def _process_chat_message(request, db, emit, dataset_evidence):
         metadata["artifacts"] = agent_result["artifacts"]
     if agent_result.get("chart_base64"):
         metadata["chart_base64"] = agent_result["chart_base64"]
+    # Saved tables and artifacts can reopen even when another output failed.
+    # A completed package can also reopen as a summary without a result table.
+    if (metadata.get('results') or metadata.get('artifacts')
+            or (metadata.get('analysis_package') or {}).get('status') == 'complete'):
+        metadata['dataset_context'] = agent_result['dataset_context'] = dataset_evidence
 
     db_assistant_msg = DBChatHistory(
         id=assistant_id,

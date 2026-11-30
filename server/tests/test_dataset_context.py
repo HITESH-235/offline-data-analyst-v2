@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.models.chat import DBChatHistory
 from app.models.dataset import DBDataset
 from app.models.dataset_context import DatasetContext
 from app.models.project import DBProject
@@ -257,6 +258,72 @@ class DatasetContextTest(unittest.TestCase):
         old_document = self.request('GET', self.context_path('first', self.heat)+f'?version_id={old}')[1]
         self.assertEqual(old_document['document']['tables']['readings']['columns']['joules']['meaning']['text'],
                          'Measured heat')
+
+    def test_partial_report_reopens_with_its_original_context_revision(self):
+        path = self.root / 'wind.sqlite'
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.executescript("""
+                CREATE TABLE runs(tag TEXT PRIMARY KEY, distance INTEGER, sample_text TEXT) STRICT;
+                INSERT INTO runs VALUES ('R7',17,'40'), ('R9',31,'50');
+            """)
+            expected, = conn.execute('SELECT SUM(distance) FROM runs').fetchone()
+        self.assertEqual(expected, 48)
+        upload = self.upload('first', path)
+        table, = upload['tables']
+
+        def replace_unit(unit):
+            return self.replace('first', upload, {'version': 1, 'tables': {
+                'runs': {'columns': {'distance': {'unit': self.claim(unit)}}}}})
+
+        def total(output_id, column):
+            return {'id': output_id, 'kind': 'aggregation', 'parameters': {'measures': [
+                {'id': output_id, 'operation': 'sum', 'label': output_id, 'column': column}]}}
+
+        original = replace_unit('km')
+        plan = {'source': {'tables': [table]}, 'outputs': [
+            total('Distance', 'distance'), total('Impossible', 'sample_text')],
+            'chart_scope': {'preference': 'disabled'}}
+        status, report = self.chat({'intent': 'SIMPLE', 'analysis_plan': plan}, data={'dataset_id': table})
+        self.assertEqual(status, 200, report)
+        self.assertEqual(report['analysis_status'], 'incomplete')
+        self.assertEqual(report['results']['data'], [{'Distance': expected}])
+        self.assertEqual(report['results']['units'], {'Distance': 'km'})
+        self.assertEqual([table['id'] for table in report['analysis_package']['tables']], ['Distance'])
+        self.assertEqual(report['analysis_package']['charts'], [])
+        self.assertFalse(report.get('artifacts'))
+        first, failed = report['calculation']['steps']
+        self.assertEqual((first['status'], failed['status']), ('succeeded', 'failed'))
+        self.assertIn('Arithmetic requires numeric values', failed['error'])
+
+        replacement = replace_unit('cm')
+        self.assertNotEqual(original, replacement)
+        self.assertEqual(self.request('GET', self.context_path('first', upload))[1]['version_id'], replacement)
+        # Simulate reopening a historical record whose pin was never persisted.
+        with Session(self.engine) as db:
+            stored = json.loads(db.get(DBChatHistory, report['id']).metadata_json)
+            historical = {key: value for key, value in stored.items() if key != 'dataset_context'}
+            db.add(DBChatHistory(id='old-partial', project_id='first', role='assistant',
+                                 type='table', content=report['content'], metadata_json=json.dumps(historical)))
+            db.commit()
+        records = {entry['id']: entry for entry in self.request('GET', '/projects/first/analyses')[1]}
+        reopened = records[report['id']]
+        self.assertEqual(reopened['analysisStatus'], 'incomplete')
+        self.assertEqual(reopened['result'], report['results'])
+        self.assertEqual(reopened['analysisPackage'], report['analysis_package'])
+        self.assertEqual(records['old-partial']['result'], report['results'])
+        self.assertNotIn('datasetContext', records['old-partial'])
+        self.assertIn('datasetContext', reopened)
+        self.assertEqual(reopened['datasetContext']['datasets'][upload['id']], original)
+        self.assertEqual(stored['dataset_context'], reopened['datasetContext'])
+        self.assertEqual(report['dataset_context'], reopened['datasetContext'])
+
+        plan['outputs'] = plan['outputs'][:1]
+        status, fresh = self.chat({'intent': 'SIMPLE', 'analysis_plan': plan}, data={'dataset_id': table})
+        self.assertEqual(status, 200, fresh)
+        self.assertEqual(fresh['analysis_status'], 'complete')
+        self.assertEqual(fresh['results']['data'], [{'Distance': expected}])
+        self.assertEqual(fresh['results']['units'], {'Distance': 'cm'})
+        self.assertEqual(fresh['dataset_context']['datasets'][upload['id']], replacement)
 
     def test_legacy_catalog_documentation_is_pinned_without_importing_it(self):
         (self.shared / 'volumes.csv').write_text('litres\n5\n7\n')
