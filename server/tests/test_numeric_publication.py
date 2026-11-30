@@ -777,6 +777,65 @@ class NumericPublication(Offline):
                                    dtype=np.dtype(values['dtype']).newbyteorder('<')).tolist()
         self.assertEqual(values,[12,19])
 
+    def test_sandbox_preserves_mixed_sqlite_storage_through_chart_reopening(self):
+        from pathlib import Path
+
+        from app.api.v1.projects import read_chart_artifact
+        from app.sandbox.runner import SandboxRunner
+
+        database = self.root/'workcells.sqlite'
+        source = 'workcells.sqlite::mixed'
+        query = 'SELECT sample, reading, typeof(reading) FROM {} ORDER BY rowid'
+        rows = [('ridge',9,'integer'),('plain',10.5,'real'),('shore',None,'null')]
+        with sqlite3.connect(database) as db:
+            db.execute('CREATE TABLE mixed(sample TEXT, reading)')
+            db.executemany('INSERT INTO mixed VALUES (?,?)',[row[:2] for row in rows])
+            self.assertEqual(db.execute(query.format('mixed')).fetchall(),rows)
+            expected, = db.execute('SELECT MAX(reading) FROM mixed').fetchone()
+        self.assertEqual(expected,10.5)
+
+        # Reproduce the auditor's sandbox calculation and chart, with a type trace.
+        chart = ('clean = df.dropna(subset=["reading"])\n'
+                 'x = float(clean["reading"].max())\nprint(x)\n'
+                 'fig = go.Figure(go.Bar(x=["Maximum"], y=[x]))')
+        trace_values = 'print(df["reading"].tolist())\n'
+        result = SandboxRunner.run_code(source,trace_values+chart,'m2')
+        self.addCleanup(SandboxRunner.cleanup,result)
+        self.assertTrue(result['success'],result)
+        self.assertEqual(result['stdout'].splitlines(),['[9, 10.5, None]',str(expected)])
+        with sqlite3.connect(Path(result['temp_dir'])/'analysis.db') as staged:
+            self.assertEqual(staged.execute(query.format('analysis')).fetchall(),rows)
+        artifact, = result['artifacts']
+        self.assertEqual(artifact['status'],'ready')
+        with Session(self.engine) as db:
+            figure = read_chart_artifact('m2',artifact['id'],'figure',db)
+        trace, = json.loads(Path(figure.path).read_text())['data']
+        self.assertEqual(trace['x'],['Maximum'])
+        self.assertEqual(trace['y'],[expected])
+
+        # Text that looks numeric stays text, even beside genuine numbers.
+        with sqlite3.connect(database) as db:
+            db.execute('INSERT INTO mixed VALUES (?,?)',('vale','20'))
+            rows = db.execute(query.format('mixed')).fetchall()
+        self.assertEqual(rows[-1],('vale','20','text'))
+        script = ('clean = df.dropna(subset=["reading"])\n'
+                  'x = pd.to_numeric(clean["reading"]).sum()\n'
+                  'fig = go.Figure(go.Bar(x=["Total"], y=[x]))\n'
+                  'analysis_tables = {"total": pd.DataFrame({"Total": [x]})}\n'
+                  'analysis_plans = {"total": {"tool": "aggregation", "parameters": '
+                  '{"measures": [{"id": "amount", "operation": "sum", "column": "reading", '
+                  '"label": "Total"}]}}}')
+        blocked = SandboxRunner.run_code(source,trace_values+script,'m2')
+        self.addCleanup(SandboxRunner.cleanup,blocked)
+        self.assertIn("[9, 10.5, None, '20']",blocked['stdout'])
+        with sqlite3.connect(Path(blocked['temp_dir'])/'analysis.db') as staged:
+            self.assertEqual(staged.execute(query.format('analysis')).fetchall(),rows)
+        self.assertFalse(blocked['success'],blocked)
+        self.assertIn('Arithmetic requires numeric values',blocked['error'])
+        self.assertEqual(blocked['verified_tables'],[])
+        self.assertEqual(blocked['artifacts'],[])
+        self.assertEqual(len(list(self.root.rglob('*.artifact.json'))),1)
+
     def test_direct_xlsx_keeps_text_cells_out_of_arithmetic(self):
         from openpyxl import Workbook, load_workbook
 

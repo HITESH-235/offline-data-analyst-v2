@@ -61,7 +61,12 @@ class SandboxRunner:
 
             dataset_filepath = os.path.join(temp_dir, "analysis.db")
             with closing(sqlite3.connect(dataset_filepath)) as connection:
-                frame.to_sql("analysis", connection, index=False)
+                # The SQLite reader uses object columns for mixed storage classes.
+                # Pandas would stage them as TEXT and turn numbers into strings.
+                # BLOB affinity leaves each bound value's storage class intact.
+                storage_types = ({name: 'BLOB' for name in frame.select_dtypes(include='object')}
+                                 if frame.attrs.get('sqlite_join_values') else None)
+                frame.to_sql("analysis", connection, index=False, dtype=storage_types)
 
             # Write python script to execution environment
             with open(code_file_path, "w") as f:
