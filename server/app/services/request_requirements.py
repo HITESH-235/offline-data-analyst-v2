@@ -112,7 +112,7 @@ def validate_structured_plan(envelope, requirements):
         # A grouping that has no source column or registered derivation has no
         # publication proof. Do not run arbitrary Python and imply success.
         from app.services.metadata_service import MetadataService
-        tables=MetadataService.get_catalog_index().get('tables',{})
+        tables=MetadataService.request_catalog().get('tables',{})
         for spec in requirements.get('outputs',[]):
             if spec['kind'] in STAGED_OPERATIONS:raise UnsupportedOperation('Staged entity calculations require a registered deterministic plan. No calculation was run.')
             columns={c for t in spec.get('source_tables',[]) for c in tables.get(t,{}).get('columns',[])}

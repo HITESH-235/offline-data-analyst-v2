@@ -99,6 +99,7 @@ def list_saved_analyses(project_id: str, db: Session = Depends(get_db)):
             "calculation": calculation,
             'analysisPackage':metadata.get('analysis_package'),
             'analysisStatus':metadata.get('analysis_status'),
+            **({'datasetContext': metadata['dataset_context']} if 'dataset_context' in metadata else {}),
             'verifiedSummary': bool(summary and not package.get('tables')),
         })
     return snapshots

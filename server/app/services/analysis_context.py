@@ -41,13 +41,14 @@ def load_context(db, project_id):
     def field(path):return func.json_extract(safe,path)
     rows=db.query(DBChatHistory.id,func.substr(field('$.question'),1,1000),
                   func.substr(func.coalesce(field('$.analysis_context'),field('$.results.analysis_context')),1,16000),
-                  func.substr(field('$.calculation'),1,16000),field('$.analysis_failed')).filter(
+                  func.substr(field('$.calculation'),1,16000),field('$.analysis_failed'),
+                  field('$.dataset_context')).filter(
         DBChatHistory.project_id==project_id,DBChatHistory.role=='assistant',valid,
         func.coalesce(field('$.analysis_failed'),0)==0,
         field('$.calculation.steps[#-1].status')=='succeeded'
     ).order_by(DBChatHistory.created_at.desc(),DBChatHistory.id.desc()).limit(20).all()
     history=[]
-    for ident,question,context,calculation,failed in rows:
+    for ident,question,context,calculation,failed,dataset_context in rows:
         if failed:continue
         try:
             steps=json.loads(calculation or '{}').get('steps',[])
@@ -62,6 +63,8 @@ def load_context(db, project_id):
             source=state['plan']['source'] if state else None
             source=source or {'tables':step.get('tables',[]),'join_keys':step.get('join_keys',[])}
             entry={'message_id':ident,'question':question,'source':source,'analysis':state}
+            if dataset_context:
+                entry['dataset_context'] = json.loads(dataset_context)
             if not state:
                 entry['tool']=step.get('tool')
                 params=step.get('parameters',{})

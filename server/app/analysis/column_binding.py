@@ -10,7 +10,7 @@ def normalize_plan_columns(envelope):
     @lru_cache(maxsize=1)
     def catalog():
         from app.services.metadata_service import MetadataService
-        return MetadataService.get_catalog_index().get('tables', {})
+        return MetadataService.request_catalog().get('tables', {})
 
     options = envelope.get('clarification_options')
     plans = [('$.analysis_plan', envelope.get('analysis_plan'))]

@@ -39,7 +39,7 @@ def run(plan,db,emit,*,user_authority=None):
     from app.analysis.correlation import CorrelationArithmeticError
     from app.services.analysis_package import OutputAccumulator
     outputs=OutputAccumulator();steps=[]
-    catalog=MetadataService.get_catalog_index().get('tables',{})
+    catalog=MetadataService.request_catalog().get('tables',{})
     emit('selecting_tables')
     from app.analysis.operations import output_contract
     from app.analysis.entity_sources import resolve_plan_sources
@@ -115,7 +115,7 @@ def run(plan,db,emit,*,user_authority=None):
                     from app.analysis.operations import stamp
                     result['unit_evidence']=units
                     stamp(out['kind'],params,result)
-                if version and version == source_version(source,MetadataService.get_catalog_index().get('tables',{})):
+                if version and version == source_version(source,MetadataService.request_catalog().get('tables',{})):
                     from app.analysis.operations import stamp
                     result['ranking_source_version'] = version
                     stamp(out['kind'],params,result)

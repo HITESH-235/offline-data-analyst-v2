@@ -30,7 +30,7 @@ def verify_exports(exports,source):
         p = validate(tool,p)
         require_custom_scope({'outputs':[{'kind':tool,'parameters':p}]},source.dataset_id)
         bound, units = bind_units(tool,p,{'tables':[source.dataset_id]},
-                                  MetadataService.get_catalog_index().get('tables',{}))
+                                  MetadataService.request_catalog().get('tables',{}))
         expected=execute(tool,bound,frame)
         if units:
             expected['unit_evidence']=units

@@ -19,6 +19,7 @@ from app.services.request_control import RequestControl, RequestStopped, current
 from app.storage.sqlite.session import SessionLocal
 from app.models.chat import ChatRequest, ClarificationSelection, DBChatHistory
 from app.services.dataset_manager import DatasetManager
+from app.services.dataset_context import pin, require_current
 from app.services.metadata_service import MetadataService
 from app.llm.planner import QueryPlanner
 from app.llm.agent import Agent
@@ -161,30 +162,41 @@ def chat_stream(request):
 
 
 def process_chat_message(request, db, emit):
+    from app.services.project_service import ProjectService
+
+    checkpoint()
+    if not ProjectService.get_project(db, request.project_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    with pin(db, request.project_id) as snapshot:
+        return _process_chat_message(request, db, emit, snapshot.evidence())
+
+
+def _process_chat_message(request, db, emit, dataset_evidence):
     control = current_request.get()
     original_emit = emit
     def emit(stage, **payload):
         checkpoint()
         original_emit(stage, **payload)
     checkpoint()
-    from app.services.project_service import ProjectService
     from app.services.measure_clarification import (
         choice_payload, fence_choice_publication, pending_choice,
         require_current_choice, resolve_clarification,
     )
 
     project_id = request.project_id
-    if not ProjectService.get_project(db, project_id):
-        raise HTTPException(status_code=404, detail="Project not found")
-
     selection = isinstance(request, ClarificationSelection)
     choice_reference = None
+    reused_evidence = None
+    reused_context = False
     if selection:
         choice_reference = request.clarification_id
         state = require_current_choice(db, project_id, choice_reference)
         selected_plan = state['options'].get(request.option_id)
         if selected_plan is None:
             raise HTTPException(400, 'That option is not part of the pending clarification.')
+        reused_evidence = state.get('dataset_context')
+        require_current(db, project_id, reused_evidence)
+        reused_context = True
         user_msg = request.option_id
         question = state['question']
         dataset_id = state.get('dataset_id')
@@ -199,7 +211,7 @@ def process_chat_message(request, db, emit):
             )
         if not DatasetManager.get_dataset(db, dataset_id=dataset_id):
             raise HTTPException(status_code=404, detail="Dataset not found")
-        profile = MetadataService.get_profile(dataset_id)
+        profile = MetadataService.request_profile(dataset_id)
         if not profile:
             raise HTTPException(status_code=404, detail="Dataset profile not found in catalog cache")
 
@@ -248,6 +260,9 @@ def process_chat_message(request, db, emit):
         if action=='clarify' or plan_response.get('clarification_options'):
             if measure_choice and action != 'standalone':
                 choice_reference = history['unresolved_request']['message_id']
+                reused_evidence = measure_choice.get('dataset_context')
+                require_current(db, project_id, reused_evidence)
+                reused_context = True
             requested_analysis,clarification_text,state=resolve_clarification(plan_response,history,user_msg,dataset_id)
             if requested_analysis and measure_choice:
                 question = measure_choice['question']
@@ -258,6 +273,8 @@ def process_chat_message(request, db, emit):
                     or needs_confirmation(requested_analysis, dataset_id)
                 )
             if not requested_analysis:
+                if state and not (measure_choice and action != 'standalone'):
+                    state = {**state, 'dataset_context': dataset_evidence}
                 measure_choice=state
             action='standalone' if requested_analysis else 'clarify'
         else:
@@ -275,8 +292,11 @@ def process_chat_message(request, db, emit):
             baseline=None
             reference=None
             if action=='inherit':
-                from app.services.output_identity import referenced_spec
+                from app.services.output_identity import referenced_entry, referenced_spec
                 reference=plan_response.get('reference_message_id')
+                reused_evidence = referenced_entry(history, reference).get('dataset_context')
+                require_current(db, project_id, reused_evidence)
+                reused_context = True
                 validate_context(requested_analysis,history,reference=reference,changed_fields=plan_response.get('changed_fields',[]))
                 baseline=referenced_spec(history,reference)
                 context_resolution={'reference_message_id':reference,
@@ -289,9 +309,12 @@ def process_chat_message(request, db, emit):
                 scope_authority='structured_request'
             if choice_needs_confirmation or (not scope_authority and needs_confirmation(requested_analysis,dataset_id,baseline)):
                 clarification_text,measure_choice=proposal(requested_analysis,question,dataset_id)
+                measure_choice['dataset_context'] = dataset_evidence
                 agent_result={'type':'text','content':clarification_text,
                               'clarification_required':True,'analysis_status':'clarification'}
             else:
+                if reused_context:
+                    require_current(db, project_id, reused_evidence)
                 agent_result,completion_contract=run(requested_analysis,db,emit,user_authority=scope_authority)
                 agent_result['analysis_plan']=requested_analysis
                 agent_result['scope_authority']=scope_authority or ('saved_baseline' if baseline else 'model_interpretation')
@@ -306,6 +329,8 @@ def process_chat_message(request, db, emit):
             agent_result=Agent.run(user_query=user_msg,intent=intent,profile=profile,
                 dataset_id=dataset_id,project_id=project_id,db=db,max_turns=5,emit=emit,
                 **({"completion_contract":completion_contract} if completion_contract else {}))
+    except HTTPException:
+        raise
     except Exception as e:
         from app.analysis.operations import ContractError
         from app.services.output_identity import OutputIdentityError
@@ -359,6 +384,8 @@ def process_chat_message(request, db, emit):
             **({'measure_choice':measure_choice} if measure_choice else {}),
             **({'requirements':completion_contract} if intent=='COMPLEX' else {})}
     if agent_result.get('analysis_package'):metadata['analysis_package']=agent_result['analysis_package']
+    if not failed and agent_result.get('analysis_status') == 'complete':
+        metadata['dataset_context'] = agent_result['dataset_context'] = dataset_evidence
     if agent_result.get('analysis_status'):metadata['analysis_status']=agent_result['analysis_status']
     if agent_result.get('scalar_answer'):metadata['scalar_answer']=True
     if context_resolution:metadata['context_resolution']=context_resolution
@@ -412,6 +439,10 @@ def process_chat_message(request, db, emit):
         db.add(db_user_msg)
     db.add(db_assistant_msg)
     db.flush()
+    if reused_context:
+        # Recheck while the history write holds the same SQLite writer lock
+        # used by context replacement. A superseded action cannot publish.
+        require_current(db, project_id, reused_evidence)
     with control.publication() if control else nullcontext():
         db.commit()
         if control:

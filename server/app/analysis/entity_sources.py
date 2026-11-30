@@ -61,7 +61,7 @@ def resolve_plan_sources(plan):
     staged = [(i, out) for i, out in enumerate(plan['outputs']) if out['kind'] in resolvers]
     if not staged:
         return
-    catalog = MetadataService.get_catalog_index()
+    catalog = MetadataService.request_catalog()
     inherited = []
     for i, out in staged:
         try:

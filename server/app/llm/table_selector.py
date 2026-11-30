@@ -18,7 +18,7 @@ class TableSelector:
         Inspects user query, active dataset, and compact catalog index to select
         the minimal set of dataset_ids and join keys needed to answer the question.
         """
-        catalog_index = MetadataService.get_catalog_index()
+        catalog_index = MetadataService.request_catalog()
         tables_meta = catalog_index.get("tables", {})
         relationships = catalog_index.get("relationships", [])
         if resolved_source is not None:

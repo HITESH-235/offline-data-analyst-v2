@@ -21,6 +21,7 @@ def planner_history(history):
     result=copy.deepcopy(history)
     for i,entry in enumerate(result.get('recent_successes',[]),1):
         entry['message_id']='success_'+str(i)
+        entry.pop('dataset_context', None)
     return result
 
 

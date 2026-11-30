@@ -131,7 +131,7 @@ def _derived_definition(parameters):
         return None
     from app.services.metadata_service import MetadataService
 
-    catalog = MetadataService.get_catalog_index().get('tables', {})
+    catalog = MetadataService.request_catalog().get('tables', {})
     inputs = {v['label']: (parameters['parent_table'], v, 'parent_value') for v in parameters.get('parent_values', [])}
     inputs.update({v['label']: (v['table'], v, 'sum') for v in parameters['children']})
     operands = []

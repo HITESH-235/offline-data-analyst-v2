@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.project import DBProject
 from app.models.chat import DBChatHistory
 from app.models.dataset import DBDataset
+from app.models.dataset_context import DBContextVersion
 from app.utils.workspace import initialize_project_dirs, get_project_dir
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,8 @@ class ProjectService:
             return False
         directory = get_project_dir(project.id)
         # Explicitly remove dependent records even on SQLite connections without FK enforcement.
+        dataset_ids = db.query(DBDataset.id).filter(DBDataset.project_id == project.id)
+        db.query(DBContextVersion).filter(DBContextVersion.dataset_id.in_(dataset_ids)).delete(synchronize_session=False)
         db.query(DBChatHistory).filter(DBChatHistory.project_id == project.id).delete(synchronize_session=False)
         db.query(DBDataset).filter(DBDataset.project_id == project.id).delete(synchronize_session=False)
         db.delete(project)

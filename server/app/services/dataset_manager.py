@@ -20,6 +20,13 @@ class DatasetManager:
         """
         Returns a DBDataset object for the given dataset_id (filename or db_file::table_name).
         """
+        from app.services.dataset_context import current_snapshot
+        from app.services.dataset_ingestion import UPLOAD_ID
+
+        snapshot = current_snapshot()
+        if UPLOAD_ID.fullmatch(dataset_id.split('::', 1)[0]):
+            return snapshot.source(dataset_id) if snapshot else None
+
         parent_db = None
         table_name = None
 

@@ -14,6 +14,38 @@ logger = logging.getLogger(__name__)
 
 class MetadataService:
     @staticmethod
+    def request_catalog() -> Dict[str, Any]:
+        from app.services.dataset_context import current_snapshot
+
+        snapshot = current_snapshot()
+        return snapshot.catalog() if snapshot else MetadataService.get_catalog_index()
+
+    @staticmethod
+    def request_profile(dataset_id: str) -> Optional[Dict[str, Any]]:
+        from app.services.dataset_context import current_snapshot
+
+        snapshot = current_snapshot()
+        if snapshot is None:
+            return MetadataService.get_profile(dataset_id)
+        entry = snapshot.table_metadata(dataset_id)
+        if snapshot.source(dataset_id) is not None:
+            return entry
+        profile = MetadataService.get_profile(dataset_id)
+        # The statistical cache cannot override pinned documentation.
+        if not profile:
+            return None
+        documented = entry.get('documented_semantics') or {}
+        profile = {**profile}
+        cached_documentation = profile.get('documented_semantics') or {}
+        # A refreshed profile may have more restrictive privacy metadata.
+        # Suppress its samples until profile and catalog agree on exclusions.
+        if any(set(cached_documentation.get(field) or []) - set(documented.get(field) or [])
+               for field in ('sensitive_columns', 'identifier_columns')):
+            profile.pop('categorical_summary', None)
+        profile['documented_semantics'] = documented
+        return profile
+
+    @staticmethod
     def _get_metadata_dir() -> str:
         meta_dir = os.path.join(settings.WORKSPACE_DIR, "catalog_metadata")
         os.makedirs(meta_dir, exist_ok=True)

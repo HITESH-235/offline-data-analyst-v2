@@ -13,6 +13,16 @@ def execute_analysis_plan(
     plan_request: Dict[str, Any], 
     db: Session = Depends(get_db)
 ):
+    from app.services.dataset_context import pin
+
+    project_id = plan_request.get('project_id')
+    if project_id is not None and not isinstance(project_id, str):
+        raise HTTPException(400, 'Invalid project ID.')
+    with pin(db, project_id) as snapshot:
+        return _execute_analysis_plan(plan_request, db, snapshot.evidence())
+
+
+def _execute_analysis_plan(plan_request, db, dataset_evidence):
     dataset_id = plan_request.get("dataset_id")
     plan = plan_request.get("plan")
     
@@ -26,19 +36,20 @@ def execute_analysis_plan(
         from app.services.metadata_service import MetadataService
         evidence = {}
         evidence_kind = None
+        catalog = MetadataService.request_catalog().get('tables', {})
         plan = AnalysisEngine.normalize_plan(plan)
         for kind in ('aggregation','calendar_aggregate','statistics','comparison_summary','filters'):
             if kind in plan:
                 parameters = plan[kind]
                 if kind=='filters':
                     bind_units('filtering', validate('filtering', {'filters':parameters}), {'tables':[dataset_id]},
-                               MetadataService.get_catalog_index().get('tables',{}))
+                               catalog)
                     continue
                 if kind=='statistics' and isinstance(parameters,dict) and 'statistics' not in parameters:
                     from app.analysis.statistics import DEFAULT_STATISTICS
                     parameters = {**parameters,'statistics':list(DEFAULT_STATISTICS)}
                 plan[kind], units = bind_units(kind, validate(kind,parameters), {'tables':[dataset_id]},
-                    MetadataService.get_catalog_index().get('tables',{}), user_authority='structured_request')
+                    catalog, user_authority='structured_request')
                 if units:
                     if evidence_kind:
                         raise ValueError('Run unit-bearing calculations as separate typed operations.')
@@ -49,6 +60,8 @@ def execute_analysis_plan(
             stamp(evidence_kind,plan[evidence_kind],results)
         for field in ('data','statistics','verification'):
             check_display_values(results.get(field))
+        if dataset_evidence['datasets'] or dataset_evidence['legacy_documentation']:
+            results['dataset_context'] = dataset_evidence
         return results
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

@@ -32,7 +32,7 @@ def needs_confirmation(plan, selected, baseline=None):
             state.pop('presentation')
         if _identity(fresh) != _identity(prior):
             return True
-    catalog = MetadataService.get_catalog_index().get('tables',{})
+    catalog = MetadataService.request_catalog().get('tables',{})
     for output in plan['outputs']:
         source = output.get('source') or plan['source']
         parameters = output['parameters']

@@ -76,7 +76,7 @@ def validate_clarification(value, history):
         from app.services.metadata_service import MetadataService
         from app.services.planned_analysis import validate_columns
 
-        catalog = MetadataService.get_catalog_index()['tables']
+        catalog = MetadataService.request_catalog()['tables']
         resolved = {}
         for field, draft in options.items():
             option_path = path + '.' + str(field)

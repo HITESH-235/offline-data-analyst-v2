@@ -43,7 +43,7 @@ class QueryPlanner:
                           for entry in history.get('recent_successes', []))
         history_text = compact(history)
 
-        catalog = MetadataService.get_catalog_index()
+        catalog = MetadataService.request_catalog()
         from app.services.category_context import observed_category_context
         observed = observed_category_context(profile, catalog)
         catalog_text = compact({

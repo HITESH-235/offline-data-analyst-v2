@@ -130,7 +130,7 @@ class Agent:
         targeted_profiles = []
         source_documentation = {}
         for t_id in selected_tables:
-            p = MetadataService.get_profile(t_id)
+            p = MetadataService.request_profile(t_id)
             if p:
                 targeted_profiles.append(p)
                 if p.get('documented_semantics'):source_documentation[t_id]=p['documented_semantics']
@@ -447,7 +447,7 @@ def _execute_tool(
             typed=validate(tool_name,parameters)
             require_custom_scope({'outputs':[{'kind':tool_name,'parameters':typed}]},dataset_id)
             bound,units=bind_units(tool_name,typed,{'tables':[dataset_id]},
-                                   MetadataService.get_catalog_index().get('tables',{}))
+                                   MetadataService.request_catalog().get('tables',{}))
             results=execute(tool_name,bound,frame)
             if units:
                 results['unit_evidence']=units

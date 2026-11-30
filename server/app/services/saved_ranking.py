@@ -13,11 +13,19 @@ from app.services.request_control import checkpoint, current_request
 
 
 def expand(request, db, emit):
+    from app.services.dataset_context import pin
+
+    with pin(db, request[0]) as snapshot:
+        return _expand(request, db, emit, snapshot.evidence())
+
+
+def _expand(request, db, emit, dataset_evidence):
     project, analysis, output, limit = request
     message = db.query(DBChatHistory).filter_by(project_id=project, id=analysis, role='assistant').first()
     if not message or not message.metadata_json or len(message.metadata_json) > 8 * 1024 * 1024:
         raise HTTPException(404, 'Saved analysis not found.')
     from app.services.metadata_service import MetadataService
+    from app.services.dataset_context import require_current
     from app.services.ranking_source import is_ranking, source_version
 
     try:
@@ -41,7 +49,8 @@ def expand(request, db, emit):
     version = result.get('ranking_source_version')
     if not version:
         raise HTTPException(409, 'This saved ranking has no verifiable source version. Run a new ranking from the current dataset.')
-    if version != source_version(source, MetadataService.get_catalog_index().get('tables', {})):
+    require_current(db, project, metadata.get('dataset_context'), allow_context_free_legacy=True)
+    if version != source_version(source, MetadataService.request_catalog().get('tables', {})):
         raise HTTPException(409, 'The saved ranking source or metadata changed. Run a new ranking from the current dataset.')
 
     params = {**copy.deepcopy(params), 'limit': limit}
@@ -79,15 +88,17 @@ def expand(request, db, emit):
         content += f"\n\nRequested {limit:,} groups. Only {expansion['available_groups']:,} exist in the selected population."
     read_metadata = message.metadata_json
     record = {'question': question, 'analysis_package': fresh, 'results': fresh_result,
-              'analysis_status': 'complete', 'calculation': answer['calculation'], 'report_action': 'ranking_expansion'}
+              'analysis_status': 'complete', 'calculation': answer['calculation'], 'report_action': 'ranking_expansion',
+              'dataset_context': dataset_evidence}
     response = {'id': ident, 'question': question, 'content': content, 'result': fresh_result,
                 'tables': source['tables'], 'analysisPackage': fresh, 'analysisStatus': 'complete',
-                'calculation': answer['calculation']}
+                'calculation': answer['calculation'], 'datasetContext': dataset_evidence}
     emit('publishing')
     db.add(DBChatHistory(id=ident, project_id=project, role='assistant', type='table',
                          content=content, metadata_json=json.dumps(record, allow_nan=False)))
     db.flush() # SQLite serializes writes during the final check of the original.
     checkpoint()
+    require_current(db, project, metadata.get('dataset_context'), allow_context_free_legacy=True)
     original = db.query(DBChatHistory.metadata_json).filter_by(project_id=project, id=analysis).scalar()
     if original != read_metadata:
         raise HTTPException(409, 'The original saved ranking changed during expansion.')
