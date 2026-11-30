@@ -1,0 +1,21 @@
+# M2C documented-metric review
+
+M2C is an explicit backend chat opt-in. Submit `{project_id, database_id, message}` to the existing chat endpoint, where `database_id` is the project-owned SQLite upload ID. The caller may supply `table_scope` as an exact qualified table ID. The legacy `dataset_id` used for browsing does not set scope in this mode. Requests that omit `database_id` keep the established concrete-table path.
+
+## Definition and authority
+
+The M2B context format accepts optional literal `aliases`, `required_filters` (typed predicates) and `required_grouping` (exact columns, including an empty list for an ungrouped metric) on a metric. A supported definition uses the existing single-column aggregate measure. For a known gap, specify `unsupported_operation` in place of `measure`. Unconfirmed inferences supply no metric authority. Definitions authorizing conversions are outside this slice.
+
+The verifier recognizes documented IDs or aliases in a bounded request form such as “Show profit” or “Calculate profit for 2025”. The binding is literal, case-insensitive and independent of the returned plan. A qualifier tail can be proposed in the plan and needs scope approval. It does not establish the meaning of additional scope. An explicit aggregation with one uniquely identified source column, such as “sum amount”, is also supported without a context document. The backend asks when it cannot establish the intended metric. It does not use model-generated identifiers, labels, reasoning, or similarity scores to choose it.
+
+The existing planner sees only the selected database's discovered schema and declared relationships, established column documentation, applicable documented definitions and the question. It proposes exact table IDs and typed operations in one call. Independent technical and semantic checks use the same normalized plan and pinned context. The technical precheck verifies scope, source bindings and declared relationships. The existing execution coordinator still checks SQLite validity, M1 row population and contribution on its live read snapshot, and M2 units, supported arithmetic and result publication. The semantic check binds the expected operation, source column, unit, required predicates and required grouping to the canonical request. It permits extra grouping only with approval when the document does not define it.
+
+Technical repair and semantic correction share a two-call ceiling, including the initial call. Technical repair keeps the existing meaning-preserving rules. Semantic correction can fix the measure column, operation and dependent unit, while source, filters, grouping, output identity, limits and presentation stay fixed. An unchanged rejected plan stops. Repairs are not started with less than ten seconds remaining.
+
+## Clarification and stored reports
+
+When supported alternatives fit a common typed scope, the backend prepares exact plans and presents the documented choice labels. Clicking a pending choice uses zero planner calls. For free text, send the original database ID, the pending assistant ID as `clarification_id`, and an exact metric term or explicit aggregation and column as `message`. The stored original question is retained. A stored typed scope is frozen. A scope that could only be reconstructed from text must be approved explicitly before execution. Context freshness and publication fencing apply to both paths. Two failed clarification prompts continue to require a fresh request or a valid correction.
+
+Saved outputs include the established metric, the original context revision, approved scope and execution evidence. If an otherwise valid report is incomplete, retained successful outputs keep their evidence. Grouped charts point to the saved result table and use its exact group and measure columns. M2C ranking expansion and inherited follow-up specifications are outside this slice. Use a fresh opt-in request for them.
+
+This contract covers one independently bound metric, potentially with multiple typed aggregation outputs. Prepared alternatives require a common provable scope. Arbitrary English intent, expression-based metrics, new joins, semantic judge models, and frontend enablement remain outside this milestone. Independent review is required before enabling this path in production.

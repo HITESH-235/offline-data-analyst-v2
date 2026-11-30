@@ -50,6 +50,8 @@ def _expand(request, db, emit, dataset_evidence):
     if not version:
         raise HTTPException(409, 'This saved ranking has no verifiable source version. Run a new ranking from the current dataset.')
     require_current(db, project, metadata.get('dataset_context'), allow_context_free_legacy=True)
+    if result.get('documented_metric'):
+        raise HTTPException(409, 'Run a fresh opt-in metric request for a larger ranking.')
     if version != source_version(source, MetadataService.request_catalog().get('tables', {})):
         raise HTTPException(409, 'The saved ranking source or metadata changed. Run a new ranking from the current dataset.')
 

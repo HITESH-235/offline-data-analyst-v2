@@ -23,7 +23,7 @@ from app.services.metadata_service import MetadataService
 from app.storage.sqlite.session import Base, get_db
 
 
-class DatasetContextTest(unittest.TestCase):
+class DatasetContextRoutes(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.shared = self.root / 'shared'
@@ -163,6 +163,7 @@ class DatasetContextTest(unittest.TestCase):
         finally:
             self.model.side_effect = AssertionError('Unexpected inference')
 
+class DatasetContextTest(DatasetContextRoutes):
     def test_project_ingestion_version_history_and_atomic_validation(self):
         self.assertNotEqual(self.heat['id'], self.flight['id'])
         duplicate = self.upload('first', self.flight_db)

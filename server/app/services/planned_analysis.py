@@ -32,7 +32,7 @@ def validate_columns(kind,p,source,catalog):
     elif kind in {'statistics','correlation'}:needed.update(p.get('columns') or [])
     if needed-available:raise ContractError('$.analysis_plan.parameters','unknown source columns: '+', '.join(sorted(needed-available)))
 
-def run(plan,db,emit,*,user_authority=None):
+def run(plan,db,emit,*,user_authority=None,metric_evidence=None):
     from app.services.ranking_source import is_ranking, source_version
     from app.analysis.source_units import bind_units
     from app.analysis.joined_aggregation import JoinedGrainError
@@ -82,6 +82,7 @@ def run(plan,db,emit,*,user_authority=None):
         emit('running_tool')
         step={'tool':out['kind'],'parameters':params,'status':'failed','output_id':out['id'],**source}
         try:
+            approved_metric = metric_evidence[out['id']] if metric_evidence is not None else None
             ranked = is_ranking(out['kind'], params)
             key=(repr(source), out['kind'] if out['kind'] in STAGED_OPERATIONS else None, i if ranked else None)
             version = source_version(source,catalog) if ranked else None
@@ -106,6 +107,9 @@ def run(plan,db,emit,*,user_authority=None):
                     out['parameters']=params
                 params, units = bind_units(out['kind'],params,source,catalog,
                                            origins=frame.origins if joined else None,user_authority=user_authority)
+                if approved_metric:
+                    from app.services.documented_metrics import verify_execution
+                    verify_execution(source, params, frame.origins if joined else None, approved_metric)
                 step['parameters']=params
                 contract['outputs'][i]['parameters']=params
             with phase('calculation',out['id']) as calculation_timing:
@@ -114,6 +118,15 @@ def run(plan,db,emit,*,user_authority=None):
                 if units:
                     from app.analysis.operations import stamp
                     result['unit_evidence']=units
+                    stamp(out['kind'],params,result)
+                if approved_metric:
+                    from app.analysis.operations import stamp
+                    verify_execution(source, params, frame.origins if joined else None, approved_metric, result)
+                    result['documented_metric'] = approved_metric
+                    groups = params.get('group_by', [])
+                    if len(groups) == 1:
+                        label = params['measures'][0]['label']
+                        result['visualization_blueprint'] = {'chart_type':'bar','x':groups[0],'y':label}
                     stamp(out['kind'],params,result)
                 if version and version == source_version(source,MetadataService.request_catalog().get('tables',{})):
                     from app.analysis.operations import stamp

@@ -36,7 +36,10 @@ class ChatMessage(ChatMessageBase): # output model represent. complete message s
 
 class ChatRequest(BaseModel): # used when user sends chat message (to backend)
     project_id: str
-    dataset_id: str
+    dataset_id: str | None = None
+    database_id: str | None = None  # Explicit opt-in to the documented-metric path.
+    table_scope: str | None = None
+    clarification_id: str | None = None
     message: str
     authorized_analysis: Optional[Dict[str, Any]] = None
 

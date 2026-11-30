@@ -188,6 +188,9 @@ def _process_chat_message(request, db, emit, dataset_evidence):
     choice_reference = None
     reused_evidence = None
     reused_context = False
+    metric_state = None
+    confirmed_metric = None
+    reply = None
     if selection:
         choice_reference = request.clarification_id
         state = require_current_choice(db, project_id, choice_reference)
@@ -200,9 +203,37 @@ def _process_chat_message(request, db, emit, dataset_evidence):
         user_msg = request.option_id
         question = state['question']
         dataset_id = state.get('dataset_id')
+        metric_state = state.get('metric_request')
+        confirmed_metric = state.get('metric_choices', {}).get(request.option_id)
     else:
         dataset_id = request.dataset_id
         user_msg = question = request.message
+        if request.database_id is not None:
+            metric_state = {'database':request.database_id,'table_scope':request.table_scope,'question':question}
+            if request.clarification_id:
+                choice_reference = request.clarification_id
+                state = require_current_choice(db, project_id, choice_reference)
+                stored = state.get('metric_request') or {}
+                if (state.get('kind') != 'documented_free_text' or stored.get('database') != request.database_id
+                        or (request.table_scope is not None and request.table_scope != stored.get('table_scope'))):
+                    raise HTTPException(409, 'This response does not identify a pending free-text metric clarification.')
+                reused_evidence = state.get('dataset_context')
+                require_current(db, project_id, reused_evidence)
+                reused_context = True
+                metric_state, question, reply = stored, stored['question'], user_msg
+        elif request.table_scope is not None or request.clarification_id is not None:
+            raise HTTPException(400, 'Set database_id to use a documented metric scope or clarification.')
+        elif not dataset_id:
+            raise HTTPException(400, 'Select a concrete table or explicitly opt in with database_id.')
+
+    metric_review = None
+    profile = {}
+    if metric_state is not None:
+        from app.services.documented_metrics import MetricReview
+        metric_review = MetricReview(metric_state['database'], metric_state.get('table_scope'), question,
+                                     reply=reply if reply is not None else metric_state.get('reply'),
+                                     confirmed=confirmed_metric, scope_plan=state.get('scope_plan') if reply is not None else None)
+    elif not selection:
         # Whole database context has no concrete table profile.
         if "::" not in dataset_id and dataset_id.lower().endswith((".db", ".sqlite")):
             raise HTTPException(
@@ -247,17 +278,46 @@ def _process_chat_message(request, db, emit, dataset_evidence):
                              'analysis_plan': selected_plan}
         else:
             history = load_context(db, project_id)
-            measure_choice = pending_choice(history)
+            measure_choice = pending_choice(history) if metric_review is None else None
             with phase('planning'):
-                plan_response = QueryPlanner.plan_query(user_msg, {**profile, 'dataset_id': dataset_id},
-                    analysis_context=history, diagnostics=planner_diagnostics)
+                if metric_review is not None:
+                    metric_review._definition()
+                    plan_response = QueryPlanner.plan_query(metric_review.prompt_question(), {},
+                        diagnostics=planner_diagnostics, metric_review=metric_review)
+                else:
+                    plan_response = QueryPlanner.plan_query(user_msg, {**profile, 'dataset_id': dataset_id},
+                        analysis_context=history, diagnostics=planner_diagnostics)
         checkpoint()
         plan_response=validate_plan(plan_response,history=history)
         intent=plan_response['intent']
         requested_analysis=plan_response.get('analysis_plan')
         action=plan_response.get('context_action','standalone')
         clarification_text=None
-        if action=='clarify' or plan_response.get('clarification_options'):
+        metric_evidence = None
+        if metric_review is not None:
+            from app.services.planned_analysis import UnsupportedOperation
+            metric_review.review(plan_response, check_plan=False)
+            if requested_analysis:
+                metric_evidence = metric_review.check(requested_analysis)
+                if reply is not None and state.get('scope_plan'):
+                    metric_review.require_scope(state['scope_plan'], requested_analysis)
+            if not metric_evidence and not plan_response.get('unsupported_reason'):
+                if selection:
+                    raise HTTPException(409, 'The stored metric plan cannot be approved. Start a fresh request.')
+                template = requested_analysis
+                if reply is not None:
+                    template = state.get('scope_plan') or template
+                clarification_text, measure_choice = metric_review.clarify(template, plan_response.get('clarification'))
+                measure_choice['dataset_context'] = dataset_evidence
+                if reply is not None and state['prompts'] >= 2 and not measure_choice['options']:
+                    clarification_text = 'A fresh request needs an exact documented metric or an explicit aggregation and column.'
+                if reply is not None:
+                    measure_choice['prompts'] = min(state['prompts'] + 1, 2)
+                action = 'clarify'
+                requested_analysis = None
+            elif intent != 'SIMPLE' and not plan_response.get('unsupported_reason'):
+                raise UnsupportedOperation('This opt-in route requires a typed analysis. No custom calculation ran.')
+        elif action=='clarify' or plan_response.get('clarification_options'):
             if measure_choice and action != 'standalone':
                 choice_reference = history['unresolved_request']['message_id']
                 reused_evidence = measure_choice.get('dataset_context')
@@ -307,15 +367,22 @@ def _process_chat_message(request, db, emit, dataset_evidence):
             elif request.authorized_analysis is not None and not choice_needs_confirmation:
                 verify_client_plan(requested_analysis,request.authorized_analysis,history=history,reference=reference)
                 scope_authority='structured_request'
-            if choice_needs_confirmation or (not scope_authority and needs_confirmation(requested_analysis,dataset_id,baseline)):
+            selected_scope = metric_review.table_scope if metric_review else dataset_id
+            additional_metric_scope = metric_review and (
+                metric_review.needs_scope_approval(metric_evidence) or (reply is not None and not state.get('scope_plan')))
+            if choice_needs_confirmation or (not scope_authority and (
+                    additional_metric_scope or needs_confirmation(requested_analysis,selected_scope,baseline))):
                 clarification_text,measure_choice=proposal(requested_analysis,question,dataset_id)
                 measure_choice['dataset_context'] = dataset_evidence
+                if metric_review:
+                    measure_choice['metric_request'] = metric_review.state()
                 agent_result={'type':'text','content':clarification_text,
                               'clarification_required':True,'analysis_status':'clarification'}
             else:
                 if reused_context:
                     require_current(db, project_id, reused_evidence)
-                agent_result,completion_contract=run(requested_analysis,db,emit,user_authority=scope_authority)
+                agent_result,completion_contract=run(requested_analysis,db,emit,user_authority=scope_authority,
+                    **({'metric_evidence': metric_evidence} if metric_evidence else {}))
                 agent_result['analysis_plan']=requested_analysis
                 agent_result['scope_authority']=scope_authority or ('saved_baseline' if baseline else 'model_interpretation')
         else:
@@ -339,6 +406,8 @@ def _process_chat_message(request, db, emit, dataset_evidence):
         from app.services.request_requirements import RequestIncomplete
         plan_rejection=isinstance(e,ContractError) or bool(planner_diagnostics and not planner_diagnostics[-1].get('accepted'))
         validation_error=(planner_diagnostics[-1]['error'] if plan_rejection and planner_diagnostics and not planner_diagnostics[-1].get('accepted') else str(e))
+        if metric_review is not None and isinstance(e, ContractError):
+            validation_error = str(e)
         if isinstance(e,RequestIncomplete) or plan_rejection:intent="SIMPLE"
         agent_result = {
             "failed": True,

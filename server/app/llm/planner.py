@@ -9,10 +9,24 @@ logger = logging.getLogger(__name__)
 from app.analysis.operations import planner_instructions
 PLANNER_CONTRACT = planner_instructions()
 STANDALONE_PLANNER_CONTRACT = planner_instructions(can_inherit=False)
+METRIC_CONTRACT = (
+    'Return JSON. Select exact catalog table IDs from this database. Use documented metric definitions, '
+    'preserving the requested filters, dates, grouping and display. Use one measure in each output. '
+    'Shape: {intent:"SIMPLE",analysis_plan:{source:{tables:[ID],join_keys?:[{from_table,from_column,to_table,to_column}]},'
+    'outputs:[{id,kind:"aggregation",parameters:{measures:[{id,column,operation,label}],'
+    'group_by?:[column],filters?:[{column,operator,value,value_type?}],sort_by?,ascending?,limit?}}],'
+    'chart_scope?:{preference:"required"|"automatic"|"disabled",top_n?},'
+    'presentation?:{table_requested?,table_in_chat?}}}. Operations: sum,mean,min,max,count,count_distinct. '
+    'Omit unit to use documented units. Use only declared join keys, all pairs for composite keys. '
+    'For several documented meanings preserve the requested scope in a candidate plan for the server to prepare choices. '
+    'If the scope or meaning is unavailable use {intent:"SIMPLE",context_action:"clarify",clarification:"..."}; '
+    'for an unsupported calculation use {intent:"SIMPLE",unsupported_reason:"..."}. No code or follow-up references.'
+)
 
 class QueryPlanner:
     @staticmethod
-    def plan_query(user_query: str, profile: Dict[str, Any], analysis_context=None, diagnostics=None) -> Dict[str, Any]:
+    def plan_query(user_query: str, profile: Dict[str, Any], analysis_context=None, diagnostics=None,
+                   *, metric_review=None) -> Dict[str, Any]:
         """
         Classifies user query intent using schema info.
         Returns plan dictionary containing intent, reasoning, and operation parameters.
@@ -61,13 +75,23 @@ class QueryPlanner:
             f'{observed}'
             f'Question: {user_query}'
         )
+        if metric_review is not None:
+            catalog, documentation = metric_review.planning_context()
+            catalog_text = compact(catalog)
+            observed = ''
+            schema_desc = history_text = ''
+            prompt = (f'Catalog: {catalog_text}\nDocumented context: {compact(documentation)}'
+                      f'\nQuestion: {user_query}')
 
         logger.info(f"Classifying query intent: '{user_query}'")
         
         from app.analysis.operations import validate_plan, sanitize, ContractError
+        from app.services.planned_analysis import UnsupportedOperation
         diagnostics=diagnostics if diagnostics is not None else []
         system = PLANNER_CONTRACT if can_inherit else STANDALONE_PLANNER_CONTRACT
-        if catalog.get('relationships'):
+        if metric_review is not None:
+            system = METRIC_CONTRACT
+        elif catalog.get('relationships'):
             system += (
                 '\nFor parent values with separate child sums retaining every eligible parent, use entity_rollup, '
                 'not ordinary aggregation. Params={parent_table,entity_key,parent_values?:[{column,label,unit?}],'
@@ -79,14 +103,14 @@ class QueryPlanner:
                 'left joining. Use zero only for no matching rows when requested. For ordinary sums, ignore skips null amounts and '
                 'all-null groups stay null; propagate yields null if any matching amount is missing. Supports per-entity bar charts.'
             )
-        if any(info.get('documented_semantics') for info in catalog.get('tables', {}).values()):
+        if metric_review is None and any(info.get('documented_semantics') for info in catalog.get('tables', {}).values()):
             system += (
                 '\nIf a requested business measure has multiple plausible documented fields, do not pick one. '
                 'Return SIMPLE with context_action=clarify and clarification_options mapping each exact measure '
                 'column to its complete Plan. Keep the requested period, grouping, units and display in every '
                 'option; use the documented source and dates for each measure. No analysis_plan yet.'
             )
-        if pending:
+        if pending and metric_review is None:
             system += (
                 '\nFor a reply to measure_choices return SIMPLE, context_action=clarify, '
                 'clarification_reply:{choice:exact_column} for a clear selection, '
@@ -96,10 +120,18 @@ class QueryPlanner:
             )
         base_prompt_length = len(prompt)
         original=None;original_error_path=None
+        semantic_original = None
         for attempt in range(2):
             # Transport/auth errors are not schema failures and must never cause another call.
             decoded=None
-            from app.services.request_control import report_progress, model_metadata
+            from app.services.request_control import report_progress, model_metadata, current_request
+            if attempt and metric_review is not None:
+                control = current_request.get()
+                if control:
+                    remaining = control.remaining()
+                    control.data['metric_repair_remaining_ms'] = round(remaining * 1000)
+                    if remaining < 10:
+                        raise ContractError('$.analysis_plan', 'Insufficient request time for the remaining planning attempt.')
             report_progress("repairing_plan" if attempt else "planning")
             with model_metadata(purpose='schema_repair' if attempt else 'planning',
                                 prompt_sections_characters={'system_contract':len(system),
@@ -116,13 +148,19 @@ class QueryPlanner:
                     decoded=load_plan_json(raw_response)
                 except (json.JSONDecodeError,TypeError) as error:raise ContractError('$','invalid JSON: '+str(error)) from None
                 plan=validate_plan(decoded,history=analysis_context or {})
-                if attempt and original is not None:
+                if semantic_original is not None:
+                    metric_review.repair(semantic_original, plan)
+                elif attempt and original is not None:
                     from app.analysis.operations import guard_repair
                     guard_repair(original,decoded,original_error_path,history=analysis_context or {})
                 if plan.get('analysis_plan') and plan.get('context_action')=='inherit':
                     from app.services.specification_context import validate_followup
                     validate_followup(plan['analysis_plan'],analysis_context or {},plan.get('reference_message_id'),plan.get('changed_fields',[]))
+                if metric_review is not None:
+                    metric_review.review(plan)
             except (ValueError,TypeError) as error:
+                if metric_review is not None and isinstance(error, UnsupportedOperation):
+                    raise
                 from app.analysis.json_numbers import UnrepresentableJSONNumber
                 if isinstance(error,UnrepresentableJSONNumber):
                     diagnostic={'attempt':attempt+1,'accepted':False,'error':sanitize(str(error)),
@@ -137,10 +175,20 @@ class QueryPlanner:
                 logger.info('Planner diagnostic: %s',json.dumps(diagnostic))
                 if isinstance(error,OutputIdentityError):raise
                 if not attempt:original=decoded;original_error_path=getattr(error,"path",None)
-                if attempt:raise ValueError('Planner schema repair exhausted after one attempt. '+str(error)) from None
+                if attempt:
+                    if metric_review is None:
+                        raise ValueError('Planner schema repair exhausted after one attempt. '+str(error)) from None
+                    raise ContractError(original_error_path or '$',
+                                        'Planner validation exhausted after one attempt. '+str(error)) from None
+                if metric_review is not None:
+                    from app.services.documented_metrics import MetricMismatch
+                    if isinstance(error, MetricMismatch):
+                        semantic_original = plan
+                rejected = semantic_original if semantic_original is not None else decoded
                 prompt += ('\nSingle repair: '+str(error)+
-                           '\nRejected: '+json.dumps(sanitize(decoded if decoded is not None else raw_response),separators=(',',':'))+
-                           '\nCorrect representation only; preserve all requested semantics.')
+                           '\nRejected: '+json.dumps(sanitize(rejected if rejected is not None else raw_response),separators=(',',':'))+
+                           ('\nCorrect only the identified measure and dependent unit. Preserve all other fields.'
+                            if semantic_original is not None else '\nCorrect representation only; preserve all requested semantics.'))
                 continue
             diagnostic={'attempt':attempt+1,'accepted':True,'output':sanitize(plan)}
             diagnostics.append(diagnostic);logger.info('Planner diagnostic: %s',json.dumps(diagnostic))
