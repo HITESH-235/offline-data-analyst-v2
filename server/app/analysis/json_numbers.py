@@ -73,5 +73,6 @@ def _parse_constant(token):
     raise UnrepresentableJSONNumber(f'Non-finite JSON number {token!r} is unsupported.')
 
 
-def loads(text):
-    return _normalize(json.loads(text, parse_float=_decimal, parse_constant=_parse_constant))
+def loads(text, *, object_pairs_hook=None):
+    return _normalize(json.loads(text, parse_float=_decimal, parse_constant=_parse_constant,
+                                 object_pairs_hook=object_pairs_hook))

@@ -71,7 +71,8 @@ async def replace_context(project_id: str, dataset_id: str, request: Request,
             raise HTTPException(413, 'Dataset context exceeds 64 KiB.')
         body.extend(chunk)
     try:
-        document = DatasetContext.model_validate(json.loads(body, object_pairs_hook=_unique_fields))
+        from app.analysis.json_numbers import loads
+        document = DatasetContext.model_validate(loads(body, object_pairs_hook=_unique_fields))
         version = dataset_context.attach(db, dataset, document)
     except ValidationError as error:
         raise HTTPException(422, error.errors(include_url=False, include_context=False, include_input=False)) from None

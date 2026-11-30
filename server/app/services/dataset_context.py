@@ -47,7 +47,13 @@ def _validate_document(document, conn, columns, relationships):
         seen.add(key)
     for spec in document.metrics.values():
         measure = spec.measure
-        check(spec.table, [measure.column])
+        references = [name for predicate in spec.required_filters
+                      for name in (predicate.column, predicate.value_column) if name is not None]
+        check(spec.table, [*(spec.required_grouping or []), *references, *([measure.column] if measure else [])])
+        if (measure is None) == (spec.unsupported_operation is None):
+            raise ValueError('Context metrics must define one typed measure or an unsupported operation.')
+        if measure is None:
+            continue
         column = document.tables.get(spec.table)
         details = column.columns.get(measure.column) if column else None
         unit = details.unit if details else None
@@ -58,7 +64,14 @@ def _validate_document(document, conn, columns, relationships):
 
 
 def attach(db, dataset, document):
-    body = document.model_dump_json(exclude_none=True)
+    from app.analysis.operations import predicate_identity
+
+    payload = document.model_dump(mode='json', exclude_none=True)
+    for name, metric in document.metrics.items():
+        if metric.required_filters:
+            payload['metrics'][name]['required_filters'] = [
+                predicate_identity(predicate.model_dump(exclude_unset=True)) for predicate in metric.required_filters]
+    body = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
     if len(body.encode()) > MAX_DOCUMENT_BYTES:
         raise ValueError('Dataset context exceeds 64 KiB.')
     with sqlite_schema(dataset.filepath) as (conn, columns, relationships):

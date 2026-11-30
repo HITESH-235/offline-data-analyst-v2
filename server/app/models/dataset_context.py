@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Column, ForeignKey, Integer, String, Text
 
-from app.analysis.operations import AggregateMeasure
+from app.analysis.operations import AggregateMeasure, Predicate
 from app.storage.sqlite.session import Base
 
 
@@ -65,7 +65,12 @@ class RelationshipContext(ContextModel):
 class MetricContext(ContextModel):
     table: Name
     definition: Assertion
-    measure: AggregateMeasure
+    measure: AggregateMeasure | None = None
+    aliases: list[Name] = Field(default_factory=list, max_length=16)
+    required_filters: list[Predicate] = Field(default_factory=list, max_length=16)
+    required_grouping: list[Name] | None = Field(default=None, max_length=16)
+    # Describe a known gap without inventing an executable replacement.
+    unsupported_operation: Description | None = None
 
 
 class DatasetContext(ContextModel):
