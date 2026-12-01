@@ -74,6 +74,9 @@ class MetadataService:
         file_info = MetadataService._get_file_info(filepath)
         
         con = duckdb.connect(database=":memory:")
+        workbook = None
+        object_columns = []
+        registered_names = {}
 
         parent_db = None
         table_name = None
@@ -92,7 +95,19 @@ class MetadataService:
         elif ext == "json":
             read_expr = f"read_json_auto('{filepath}')"
         elif ext == "xlsx":
-            read_expr = f"read_csv_auto('{filepath}')"
+            from app.models.dataset import DBDataset
+            from app.services.dataset_manager import DatasetManager
+
+            workbook = DatasetManager.load_dataset_dataframe(DBDataset(id=dataset_id, filepath=filepath))
+            # DuckDB can infer a single storage type for an object column and
+            # coerce its cells. Profile those columns from the loaded values.
+            object_columns = list(workbook.select_dtypes(include='object').columns)
+            homogeneous = workbook.drop(columns=object_columns)
+            read_expr = None
+            if len(homogeneous.columns):
+                registered_names = {f'field_{i}': name for i, name in enumerate(homogeneous.columns)}
+                con.register('profile_sheet', homogeneous.set_axis(list(registered_names), axis='columns'))
+                read_expr = 'profile_sheet'
         elif ext in ["db", "sqlite"]:
             import sqlite3
             if not table_name:
@@ -114,13 +129,13 @@ class MetadataService:
             raise ValueError(f"Unsupported format '.{ext}' for profiling.")
 
         # 1. Total row count
-        count_res = con.execute(f"SELECT COUNT(*) FROM {read_expr}").fetchone()
-        row_count = count_res[0] if count_res else 0
+        row_count = len(workbook) if workbook is not None else con.execute(f"SELECT COUNT(*) FROM {read_expr}").fetchone()[0]
 
         # 2. Run SUMMARIZE to get column statistics
-        summarize_query = f"SUMMARIZE SELECT * FROM {read_expr}"
-        rows = con.execute(summarize_query).fetchall()
-        col_names = [desc[0] for desc in con.description]
+        rows, col_names = [], []
+        if read_expr is not None:
+            rows = con.execute(f"SUMMARIZE SELECT * FROM {read_expr}").fetchall()
+            col_names = [desc[0] for desc in con.description]
         
         columns = []
         dtypes_map = {}
@@ -133,7 +148,8 @@ class MetadataService:
 
         for row in rows:
             row_dict = dict(zip(col_names, row))
-            col = str(row_dict.get("column_name"))
+            registered = str(row_dict.get("column_name"))
+            col = registered_names.get(registered, registered)
             columns.append(col)
             
             col_type = str(row_dict.get("column_type", "")).upper()
@@ -208,7 +224,7 @@ class MetadataService:
                 
                 try:
                     # Targeted Top-N query capped at 15
-                    quoted = '"' + col.replace('"', '""') + '"'
+                    quoted = '"' + registered.replace('"', '""') + '"'
                     cat_query = (f"SELECT {quoted} AS val, COUNT(*) AS cnt FROM {read_expr} "
                                  f"WHERE {quoted} IS NOT NULL GROUP BY {quoted} ORDER BY cnt DESC, val "
                                  f"LIMIT {PROFILE_TOP_LIMIT}")
@@ -231,6 +247,15 @@ class MetadataService:
                     "unique_values_count": uniques_cnt,
                     "is_identifier_like": is_identifier_like
                 }
+
+        if workbook is not None:
+            columns = list(workbook.columns)
+            for col in object_columns:
+                present = workbook[col].dropna()
+                kinds = {type(value) for value in present}
+                dtypes_map[col] = next(iter(kinds)).__name__.upper() if len(kinds) == 1 else 'MIXED'
+                missing_values[col] = row_count - len(present)
+                unique_values[col] = len({(type(value), value) for value in present})
 
         con.close()
 
