@@ -1,0 +1,122 @@
+{
+  "model": "qwen2.5-coder:7b",
+  "provider": "local Ollama",
+  "firstUseColdStatus": "unknown; no load-time signal was recorded",
+  "deadlineSeconds": 120,
+  "attempts": [
+    {
+      "requestId": "2c8ec1c2-c6be-48d1-b835-78c6991f9f75",
+      "question": "Show yield by sector for 2025 with a chart.",
+      "dataset": "Dispatch",
+      "finalStatus": "timed_out",
+      "elapsedMs": 120001,
+      "modelCalls": 1,
+      "repairs": 0,
+      "fullInputCharacters": 4206,
+      "preflight": {"inputTokens": 1210, "limitTokens": 2048, "fits": true, "runtimeContextLength": null},
+      "reportedUsage": null,
+      "plannerDraft": null,
+      "publishedResult": null,
+      "uiOutcome": "The analysis reached its request deadline. No result was published. Please try again."
+    },
+    {
+      "requestId": "c38c258d-1d4b-4f34-9950-d269a1eb39ec",
+      "question": "Show yield by region for 2025 with a chart.",
+      "dataset": "Production",
+      "finalStatus": "timed_out",
+      "elapsedMs": 120001,
+      "modelCalls": 1,
+      "repairs": 0,
+      "fullInputCharacters": 4088,
+      "preflight": {"inputTokens": 1165, "limitTokens": 2048, "fits": true, "runtimeContextLength": 4096},
+      "reportedUsage": null,
+      "plannerDraft": null,
+      "publishedResult": null,
+      "uiOutcome": "The analysis reached its request deadline. No result was published. Please try again."
+    },
+    {
+      "requestId": "e7ca3e21-ef07-46d3-a679-96e229d015bf",
+      "question": "Show amount.",
+      "dataset": "Metric choices",
+      "finalStatus": "clarification",
+      "elapsedMs": 40368,
+      "modelCalls": 1,
+      "repairs": 0,
+      "fullInputCharacters": 2119,
+      "preflight": {"inputTokens": 511, "limitTokens": 2048, "fits": true, "runtimeContextLength": 4096},
+      "reportedUsage": {"inputTokens": 511, "outputTokens": 171, "totalTokens": 682, "cachedInputTokens": 291},
+      "clarification": "Which documented metric should I use? Billed amount: Sum of gross_value across invoice rows / Net amount: Sum of net_value across invoice rows",
+      "calculationPublished": false
+    },
+    {
+      "requestId": "5f90a59e-6e33-40a7-9955-63d9e643c4fc",
+      "action": "Click prepared Net amount choice",
+      "finalStatus": "completed",
+      "elapsedMs": 238,
+      "modelCalls": 0,
+      "repairs": 0,
+      "result": {"label": "Net amount", "value": 55, "unit": "USD", "source": "invoices", "rows": 1},
+      "reopenedAfterContextReplacement": true,
+      "savedContextRevision": "733216f0-7200-4fc5-93cd-2ef522378a36",
+      "activeContextAfterReplacement": "5c66c93b-dc00-4558-bf55-06c7a5852ae9"
+    },
+    {
+      "requestId": "39e1274c-7e4d-4064-8cc2-ba3e2056bd86",
+      "question": "Show yield by sector for 2025 with a chart.",
+      "dataset": "Dispatch",
+      "attempt": "one retry after first timeout; model confirmed warm/resident",
+      "finalStatus": "timed_out",
+      "elapsedMs": 120002,
+      "modelCalls": 1,
+      "repairs": 0,
+      "fullInputCharacters": 4206,
+      "preflight": {"inputTokens": 1210, "limitTokens": 2048, "fits": true, "runtimeContextLength": 4096},
+      "reportedUsage": null,
+      "plannerDraft": null,
+      "publishedResult": null,
+      "uiOutcome": "The analysis reached its request deadline. No result was published. Please try again."
+    },
+    {
+      "requestId": "26338d59-b764-4290-8610-8e82958fab3b",
+      "question": "Show weighted yield by sector.",
+      "dataset": "Dispatch",
+      "finalStatus": "unsupported",
+      "elapsedMs": 150,
+      "modelCalls": 0,
+      "repairs": 0,
+      "reason": "Documented weighted_yield requires an unsupported calculation. This was rejected from context metadata before inference."
+    },
+    {
+      "requestId": "bc2c83a6-facf-4c82-a754-80f5dfcd3623",
+      "question": "Show amount.",
+      "dataset": "Metric choices",
+      "finalStatus": "clarification",
+      "elapsedMs": 41431,
+      "modelCalls": 1,
+      "repairs": 0,
+      "fullInputCharacters": 2119,
+      "preflight": {"inputTokens": 511, "limitTokens": 2048, "fits": true, "runtimeContextLength": 4096},
+      "reportedUsage": {"inputTokens": 511, "outputTokens": 216, "totalTokens": 727, "cachedInputTokens": 510},
+      "clarification": "Which documented metric should I use? Billed amount: Sum of gross_value across invoice rows / Net amount: Sum of net_value across invoice rows",
+      "calculationPublished": false
+    },
+    {
+      "requestId": "c982dd41-9e38-450e-b4bc-a95b5998bece",
+      "action": "Click the prepared Net amount choice after context replacement",
+      "finalStatus": "rejected_as_stale",
+      "elapsedMs": 27,
+      "modelCalls": 0,
+      "repairs": 0,
+      "uiOutcome": "Dataset context changed or is unavailable. Request a fresh analysis before running this saved action.",
+      "savedAnalysisCountBefore": 1,
+      "savedAnalysisCountAfter": 1
+    }
+  ],
+  "unrun": [
+    {
+      "question": "Show the same breakdown for 2024.",
+      "reason": "No successful D1 or P1 local baseline was obtained; the dependent follow-up was blocked. Controlled backend replay found explicit and implied M2C follow-ups currently clarify instead of inheriting a prior successful specification."
+    }
+  ],
+  "openrouterCalls": 0
+}
