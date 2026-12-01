@@ -367,6 +367,8 @@ def _process_chat_message(request, db, emit, dataset_evidence):
             elif request.authorized_analysis is not None and not choice_needs_confirmation:
                 verify_client_plan(requested_analysis,request.authorized_analysis,history=history,reference=reference)
                 scope_authority='structured_request'
+            if metric_review:
+                requested_analysis = metric_review.bind_labels(requested_analysis, metric_evidence)
             selected_scope = metric_review.table_scope if metric_review else dataset_id
             additional_metric_scope = metric_review and (
                 metric_review.needs_scope_approval(metric_evidence) or (reply is not None and not state.get('scope_plan')))

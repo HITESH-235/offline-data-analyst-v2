@@ -85,7 +85,18 @@ class MetricReview:
                    for column in entry['columns'] if reference in self._references(table, column)]
         if len(matches) == 1:
             table, column = matches[0]
-            return {'table': table, 'measure': {'column': column, 'operation': operation.lower().replace(' ', '_')}}
+            operation = operation.lower().replace(' ', '_')
+            # A literal request can use a documented label only when the
+            # definition describes exactly this unrestricted calculation.
+            descriptions = [(ident, spec['measure']['label']) for ident, spec in self.metrics.items()
+                            if self.database + '::' + spec['table'] == table
+                            and spec.get('measure', {}).get('column') == column
+                            and spec['measure']['operation'] == operation
+                            and not spec.get('required_filters') and spec.get('required_grouping') is None]
+            result = {'table': table, 'measure': {'column': column, 'operation': operation}}
+            if len(descriptions) == 1:
+                result['label_metric_id'], result['measure']['label'] = descriptions[0]
+            return result
 
     def _references(self, table, column):
         return column_references(table, table.split('::', 1)[1], column)
@@ -185,12 +196,30 @@ class MetricReview:
                 'authority':'documented_metric' if definition.get('id') else 'explicit_user_column',
                 'binding':'confirmed_choice' if self.confirmed else 'typed_reply' if self.reply else 'question',
                 'metric_id':definition.get('id'), 'definition':definition.get('definition'),
+                'label':measure.get('label'), 'label_metric_id':definition.get('id') or definition.get('label_metric_id'),
                 'source_table':table, 'column':measure['column'], 'operation':measure['operation'],
                 'unit':expected_unit, 'required_filters':definition.get('required_filters', []),
                 'required_grouping':grouping,
                 'scope':_scope(source, p, lambda name:self._origin(source, name)),
                 'chart_scope':plan.get('chart_scope',{}), 'presentation':plan.get('presentation',{})}
         return evidence
+
+    @staticmethod
+    def bind_labels(plan, evidence):
+        """The approved definition owns display labels through the entire result."""
+        from app.analysis.operations import validate
+
+        bound = deepcopy(plan)
+        for index, out in enumerate(bound['outputs']):
+            label = evidence[out['id']]['label']
+            if label is None:
+                continue
+            path = f'$.analysis_plan.outputs[{index}].parameters'
+            if not label.strip():
+                raise ContractError(path, 'The approved metric needs a nonblank documented label.')
+            out['parameters']['measures'][0]['label'] = label
+            out['parameters'] = validate(out['kind'], out['parameters'], path)
+        return bound
 
     def _predicate(self, source, predicate):
         p = predicate_identity(predicate)
@@ -284,11 +313,12 @@ class MetricReview:
                             raise ValueError('Changing the choice would change scoped sources or conversions.')
                         # Numeric operands only. Scope, output identities and presentation stay fixed.
                         measure.update(column=column if len(source['tables']) == 1 else f'{table}.{column}',
-                                       operation=definition['measure']['operation'], label=ident)
+                                       operation=definition['measure']['operation'], label=definition['measure']['label'])
                         measure.pop('unit', None)
                     candidate = validate_plan({'intent':'SIMPLE','analysis_plan':candidate})['analysis_plan']
                     evidence = self.check(candidate, ident=ident)
-                    labels[ident] = f'{ident}: {definition["definition"]["text"]}'
+                    candidate = self.bind_labels(candidate, evidence)
+                    labels[ident] = f'{definition["measure"]["label"]}: {definition["definition"]["text"]}'
                     if needs_confirmation(candidate, self.table_scope) or self.needs_scope_approval(evidence):
                         disclosed.append(ident)
                         labels[ident] += ' (approve the scope shown below)'
@@ -330,10 +360,13 @@ def _scope(source, parameters, origin):
 def verify_execution(source, parameters, origins, evidence, result=None):
     """Check the actual bound calculation and result against the approved definition."""
     measure, = parameters['measures']
+    label = evidence['label']
     resolve = origins.get if origins is not None else lambda column: (source['tables'][0], column)
     if (resolve(measure['column']) != (evidence['source_table'], evidence['column'])
             or measure['operation'] != evidence['operation']
+            or (label is not None and (measure['label'] != label or label in parameters.get('group_by', [])))
             or measure.get('unit') != evidence['unit']
             or _scope(source, parameters, resolve) != evidence['scope']
-            or (result is not None and result.get('units', {}).get(measure['label']) != evidence['unit'])):
+            or (result is not None and (measure['label'] not in result['columns']
+                or result.get('units', {}).get(measure['label']) != evidence['unit']))):
         raise ValueError('Bound metric values or scope differ from the approved definition.')

@@ -39,7 +39,7 @@ class DocumentedMetricsTest(DatasetContextRoutes):
         return {'version':1,'tables':{'cells':{'columns':{
             col:{'unit':self.claim(unit)} for col in ('net','revenue')}}},'metrics':{
                 'net_proceeds':self.metric('cells','net','Proceeds after costs',['profit','proceeds']),
-                'gross_proceeds':self.metric('cells','revenue','Proceeds before costs',['proceeds']),
+                'gross_proceeds':self.metric('cells','revenue','Proceeds before costs',['proceeds'], 'Gross proceeds'),
                 'weighted_margin':{'table':'cells','aliases':['margin rate'],
                     'definition':self.claim('Weighted ratio across two aggregates'),
                     'unsupported_operation':'a weighted ratio over independently aggregated columns'},
@@ -47,14 +47,14 @@ class DocumentedMetricsTest(DatasetContextRoutes):
 
     def dispatch_doc(self):
         return {'version':1,'tables':{'dispatch':{'columns':{'payout':{'unit':self.claim('EUR')}}}},
-                'metrics':{'cleared_margin':self.metric('dispatch','payout','Cleared payout per dispatch',['profit'])},
+                'metrics':{'cleared_margin':self.metric('dispatch','payout','Cleared payout per dispatch',['profit'], 'Cleared margin')},
                 'relationships':[{'from_table':'dispatch','to_table':'sections',
                     'column_pairs':[{'from_column':'loc','to_column':'code'}],
                     'meaning':self.claim('Section responsible for the dispatch')}]}
 
-    def metric(self, table, column, definition, aliases):
+    def metric(self, table, column, definition, aliases, label='Profit'):
         return {'table':table,'definition':self.claim(definition),'aliases':aliases,
-                'measure':{'id':'value','operation':'sum','column':column,'label':'Amount'}}
+                'measure':{'id':'value','operation':'sum','column':column,'label':label}}
 
     def draft(self, column='net', table=None, *, filters=None, groups=None, chart='disabled', join=False):
         source={'tables':[table or self.work_table]}
@@ -123,12 +123,12 @@ class DocumentedMetricsTest(DatasetContextRoutes):
         self.assertEqual(completed['analysis_status'],'complete',completed)
         result = completed['results']
         self.assertEqual(sorted(tuple(row.values()) for row in result['data']),expected)
-        self.assertEqual(result['units'],{'Profit':'EUR'})
+        self.assertEqual(result['units'],{'Cleared margin':'EUR'})
         self.assertEqual(result['documented_metric']['metric_id'],'cleared_margin')
         self.assertEqual(result['documented_metric']['context_revision'],self.dispatch_revision)
         chart, = completed['analysis_package']['charts']
         self.assertEqual(chart['table_id'],'result')
-        self.assertEqual((chart['specification']['x'],chart['specification']['y']),('district','Profit'))
+        self.assertEqual((chart['specification']['x'],chart['specification']['y']),('district','Cleared margin'))
         reopened = next(row for row in self.saved() if row['id']==completed['id'])
         self.assertEqual(reopened['analysisPackage'],completed['analysis_package'])
         self.assertEqual(reopened['result'],result)
@@ -235,7 +235,7 @@ class DocumentedMetricsTest(DatasetContextRoutes):
         chosen = self.choose(pending,'gross_proceeds')
         self.assertIn('result',chosen,chosen)
         result = chosen['result']
-        self.assertEqual(result['results']['data'],[{'gross_proceeds':120}])
+        self.assertEqual(result['results']['data'],[{'Gross proceeds':120}])
         self.assertEqual(result['results']['documented_metric']['binding'],'confirmed_choice')
         _, stale = self.send_metric('Show proceeds',self.draft())
         self.replace('first',self.work,self.work_doc('JPY'))

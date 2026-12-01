@@ -52,6 +52,50 @@ def _move(child, parent, owner, name, child_path, parent_path):
     del child[name]
 
 
+def _root_presentation(envelope, plan):
+    for name in ('chart_scope','presentation'):
+        if name in envelope:
+            if envelope[name] is None:
+                envelope.pop(name)
+            else:
+                _move(envelope,plan,AnalysisPlan,name,'$','$.analysis_plan')
+
+
+def normalize_metric_draft(value):
+    """Normalize only equivalent representations on the opt-in planner route."""
+    result = copy.deepcopy(value)
+    plan = result.get('analysis_plan') if isinstance(result, dict) else None
+    if not isinstance(plan, dict) or not isinstance(plan.get('outputs'), list):
+        return result
+    scalar = bool(plan['outputs'])
+    for index, output in enumerate(plan['outputs']):
+        p = output.get('parameters') if isinstance(output, dict) and output.get('kind') == 'aggregation' else None
+        if not isinstance(p, dict):
+            scalar = False
+            continue
+        unsorted = p.get('sort_by') is None and p.get('limit') is None
+        if unsorted and p.get('ascending') is None:
+            p.pop('ascending', None)
+        elif not unsorted and 'ascending' in p and type(p['ascending']) is not bool:
+            raise ConflictingOwnership(f'$.analysis_plan.outputs[{index}].parameters.ascending',
+                                      'a sorted or limited calculation needs a valid declared direction')
+        measures = p.get('measures')
+        scalar = (scalar and unsorted and not p.get('group_by') and not p.get('derived_measures')
+                  and isinstance(measures, list) and len(measures) == 1)
+    for container, path in ((result, '$'), (plan, '$.analysis_plan')):
+        chart = container.get('chart_scope')
+        if isinstance(chart, dict) and 'top_n' in chart:
+            # Disabled charts and automatic scalars have no chart ranking.
+            preference = chart.get('preference', 'automatic')
+            if chart['top_n'] is None and chart.get('required') is not True and (preference == 'disabled' or
+                    (preference == 'automatic' and scalar)):
+                chart.pop('top_n', None)
+            elif type(chart['top_n']) is not int or chart['top_n'] not in (5, 10, 20):
+                raise ConflictingOwnership(path + '.chart_scope.top_n', 'a chart ranking needs 5, 10 or 20')
+    _root_presentation(result, plan)
+    return result
+
+
 def project_ownership(value):
     """A comparison-only projection; execution still requires strict input.
 
@@ -66,12 +110,7 @@ def project_ownership(value):
         return result
     # These presentation fields have exactly one schema owner. Relocation is a
     # representation repair; conflicting copies must still reject.
-    for name in ('chart_scope','presentation'):
-        if name in result:
-            if result[name] is None:
-                result.pop(name)
-            else:
-                _move(result,plan,AnalysisPlan,name,'$','$.analysis_plan')
+    _root_presentation(result, plan)
     for i, output in enumerate(plan['outputs']):
         if not isinstance(output, dict):
             continue

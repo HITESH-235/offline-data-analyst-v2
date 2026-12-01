@@ -15,9 +15,10 @@ METRIC_CONTRACT = (
     'Shape: {intent:"SIMPLE",analysis_plan:{source:{tables:[ID],join_keys?:[{from_table,from_column,to_table,to_column}]},'
     'outputs:[{id,kind:"aggregation",parameters:{measures:[{id,column,operation,label}],'
     'group_by?:[column],filters?:[{column,operator,value,value_type?}],sort_by?,ascending?,limit?}}],'
-    'chart_scope?:{preference:"required"|"automatic"|"disabled",top_n?},'
+    'chart_scope?:{preference:"required"|"automatic"|"disabled",top_n?:5|10|20},'
     'presentation?:{table_requested?,table_in_chat?}}}. Operations: sum,mean,min,max,count,count_distinct. '
-    'Omit unit to use documented units. Use only declared join keys, all pairs for composite keys. '
+    'Keep chart_scope and presentation inside analysis_plan. Omit unrequested and unused fields, never pad with null. '
+    'Specify ascending as a boolean only for sorting. Omit unit. Use all pairs of declared join keys. '
     'For several documented meanings preserve the requested scope in a candidate plan for the server to prepare choices. '
     'If the scope or meaning is unavailable use {intent:"SIMPLE",context_action:"clarify",clarification:"..."}; '
     'for an unsupported calculation use {intent:"SIMPLE",unsupported_reason:"..."}. No code or follow-up references.'
@@ -147,6 +148,9 @@ class QueryPlanner:
                     from app.analysis.json_numbers import loads as load_plan_json
                     decoded=load_plan_json(raw_response)
                 except (json.JSONDecodeError,TypeError) as error:raise ContractError('$','invalid JSON: '+str(error)) from None
+                if metric_review is not None:
+                    from app.analysis.repair_semantics import normalize_metric_draft
+                    decoded = normalize_metric_draft(decoded)
                 plan=validate_plan(decoded,history=analysis_context or {})
                 if semantic_original is not None:
                     metric_review.repair(semantic_original, plan)
@@ -174,6 +178,10 @@ class QueryPlanner:
                 diagnostics.append(diagnostic)
                 logger.info('Planner diagnostic: %s',json.dumps(diagnostic))
                 if isinstance(error,OutputIdentityError):raise
+                if metric_review is not None:
+                    from app.analysis.repair_semantics import ConflictingOwnership
+                    if isinstance(error, ConflictingOwnership):
+                        raise
                 if not attempt:original=decoded;original_error_path=getattr(error,"path",None)
                 if attempt:
                     if metric_review is None:
