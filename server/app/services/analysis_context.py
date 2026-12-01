@@ -35,20 +35,29 @@ def latest_assistant(db, project_id):
     ).order_by(DBChatHistory.created_at.desc(), DBChatHistory.id.desc()).first()
 
 
-def load_context(db, project_id):
+def load_context(db, project_id, *, documented_database=None):
     valid=func.json_valid(DBChatHistory.metadata_json)==1
     safe=case((valid,DBChatHistory.metadata_json),else_='{}')
     def field(path):return func.json_extract(safe,path)
     rows=db.query(DBChatHistory.id,func.substr(field('$.question'),1,1000),
                   func.substr(func.coalesce(field('$.analysis_context'),field('$.results.analysis_context')),1,16000),
                   func.substr(field('$.calculation'),1,16000),field('$.analysis_failed'),
-                  field('$.dataset_context')).filter(
+                  field('$.dataset_context'),
+                  field('$.results.documented_metric.metric_id')).filter(
         DBChatHistory.project_id==project_id,DBChatHistory.role=='assistant',valid,
         func.coalesce(field('$.analysis_failed'),0)==0,
         field('$.calculation.steps[#-1].status')=='succeeded'
-    ).order_by(DBChatHistory.created_at.desc(),DBChatHistory.id.desc()).limit(20).all()
+    )
+    latest_success_id = None
+    if documented_database is not None:
+        latest_success = rows.order_by(DBChatHistory.created_at.desc(), DBChatHistory.id.desc()).first()
+        latest_success_id = latest_success[0] if latest_success else None
+        rows = rows.filter(field('$.analysis_status') == 'complete',
+                           field('$.results.documented_metric.database') == documented_database,
+                           field('$.results.documented_metric.authority') == 'documented_metric')
+    rows = rows.order_by(DBChatHistory.created_at.desc(), DBChatHistory.id.desc()).limit(20).all()
     history=[]
-    for ident,question,context,calculation,failed,dataset_context in rows:
+    for ident,question,context,calculation,failed,dataset_context,metric_id in rows:
         if failed:continue
         try:
             steps=json.loads(calculation or '{}').get('steps',[])
@@ -63,6 +72,8 @@ def load_context(db, project_id):
             source=state['plan']['source'] if state else None
             source=source or {'tables':step.get('tables',[]),'join_keys':step.get('join_keys',[])}
             entry={'message_id':ident,'question':question,'source':source,'analysis':state}
+            if documented_database is not None:
+                entry['metric_id'] = metric_id
             if dataset_context:
                 entry['dataset_context'] = json.loads(dataset_context)
             if not state:
@@ -71,9 +82,13 @@ def load_context(db, project_id):
                 entry['parameters']={k:v for k,v in params.items() if k!='code'}
                 if params.get('code'):entry['code_facts']=code_facts(params['code'])
             history.append(entry)
-            if len(history)==3:break
+            if documented_database is None and len(history)==3:break
         except (ValueError,TypeError):continue
     result={'recent_successes':history}
+    if documented_database is not None:
+        result['history_limit_reached'] = len(rows) == 20
+        result['latest_success_id'] = latest_success_id
+        return result
     latest=latest_assistant(db,project_id)
     if latest:
         try:

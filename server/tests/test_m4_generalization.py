@@ -437,25 +437,69 @@ class M4GeneralizationTest(DatasetContextRoutes):
         self.assertTrue(all(name.startswith(self.production['id']+'::')
                             for name in switched['analysis_plan']['source']['tables']))
 
-        # M2C currently rejects inherit rather than implicitly reusing a prior database calculation.
-        baseline=self.draft(self.dispatch,self.dispatch_tables,'amount_eur','sector',self.filters_dispatch(),chart='disabled')
-        status,pending=self.send('Show yield by sector for 2025.',self.dispatch,baseline)
-        self.assertEqual(status,200,pending)
-        completed=self.report_from(pending)
-        inherited=self.draft(self.dispatch,self.dispatch_tables,'amount_eur','sector',self.filters_dispatch(2024),chart='disabled')
-        # QueryPlanner exposes stable request-local aliases, not database row IDs.
-        reference='success_1'
-        inherited.update(context_action='inherit',reference_message_id=reference,
-                         changed_fields=['outputs.yield_report.parameters.filters.0.value'])
-        for question in ('Change that year to 2024.','Show the same breakdown for 2024.'):
-            status,followup=self.send(question,self.dispatch,inherited)
-            self.assertEqual(status,200,followup)
-            # The completed opt-in report is not represented as a successful
-            # stored spec in the inherited-history loader on this revision.
-            self.assertEqual(followup['analysis_status'],'clarification',followup)
-            self.assertIn('successful stored specification',followup['content'])
-            self.assertFalse(followup.get('analysis_package',{}).get('tables'))
-            self.assertFalse(followup.get('analysis_package',{}).get('charts'))
+        # Neither a new database nor switching back to an older report may
+        # implicitly target a report other than the last successful result.
+        for database in (self.renamed, self.dispatch):
+            _, stopped = self.send('Show the same breakdown for 2024.', database, replies=[])
+            self.assertEqual(stopped['analysis_status'], 'clarification', stopped)
+            self.model.assert_not_called()
+        self.assertEqual(len(self.saved()), 2)
+
+    def _year_baseline(self, year=2025):
+        draft = self.draft(self.dispatch, self.dispatch_tables, 'amount_eur', 'sector',
+                           self.filters_dispatch(year))
+        status, pending = self.send(f'Show yield by sector for {year} with a chart.', self.dispatch, draft)
+        self.assertEqual(status, 200, pending)
+        return self.report_from(pending)
+
+    def _check_year_followup(self, question):
+        baseline = self._year_baseline()
+        status, pending = self.send(question, self.dispatch, replies=[])
+        self.assertEqual(status, 200, pending)
+        self.model.assert_not_called()
+        result = self.report_from(pending)
+        self.assertEqual(result['analysis_status'], 'complete', result)
+        expected = self.independent(self.dispatch_path, """
+            SELECT r.receipt_id,t.sector,r.amount_eur FROM receipts r
+            JOIN settlements s USING(settlement_id) JOIN territories t USING(territory_id)
+            WHERE s.settlement_year=2024 AND s.state='cleared' ORDER BY r.receipt_id
+        """)
+        self.assertEqual(expected, [(104, 'North', 900)])
+        self.assertEqual(baseline['results']['data'], [
+            {'sector':'North','Cleared yield':120}, {'sector':'South','Cleared yield':75}])
+        self.assertEqual(result['results']['data'], [{'sector':'North','Cleared yield':900}])
+        prior = baseline['analysis_plan']
+        prior['outputs'][0]['parameters']['filters'][0]['value'] = 2024
+        self.assertEqual(result['analysis_plan'], prior)
+        self.assertEqual(result['results']['units'], {'Cleared yield':'EUR'})
+        self.assertEqual(len(result['analysis_package']['charts']), 1)
+        saved = next(item for item in self.saved() if item['id'] == result['id'])
+        self.assertEqual(saved['analysisPackage'], result['analysis_package'])
+        self.assertEqual(saved['datasetContext']['datasets'][self.dispatch['id']], self.dispatch_revision)
+
+    def test_explicit_database_year_followup(self):
+        self._check_year_followup('Change that year to 2024.')
+
+    def test_implied_database_year_followup(self):
+        self._check_year_followup('Show the same breakdown for 2024.')
+
+    def test_ambiguous_database_year_followup_stops(self):
+        self._year_baseline()
+        self._year_baseline(2024)
+        _, stopped = self.send('Change that year to 2023.', self.dispatch, replies=[])
+        self.assertEqual(stopped['analysis_status'], 'clarification', stopped)
+        self.model.assert_not_called()
+        self.assertEqual(len(self.saved()), 2)
+
+    def test_stale_database_year_followup_stops(self):
+        self._year_baseline()
+        replacement = self.dispatch_context()
+        replacement['tables']['receipts']['columns']['amount_eur']['unit'] = self.assertion('GBP')
+        self.replace('first', self.dispatch, replacement)
+        status, stopped = self.send('Show the same breakdown for 2024.', self.dispatch, replies=[])
+        self.assertEqual(status, 409, stopped)
+        self.model.assert_not_called()
+        self.assertEqual(len(self.saved()), 1)
 
     def test_prepared_choice_unsupported_metric_and_explicit_column(self):
         source={'tables':[f"{self.choices['id']}::invoices"]}

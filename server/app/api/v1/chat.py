@@ -277,10 +277,19 @@ def _process_chat_message(request, db, emit, dataset_evidence):
             plan_response = {'intent': 'SIMPLE', 'context_action': 'standalone',
                              'analysis_plan': selected_plan}
         else:
-            history = load_context(db, project_id)
+            from app.services.metric_followup import requested_year, year_followup
+            year = requested_year(question) if metric_review is not None and reply is None else None
+            history = load_context(db, project_id, documented_database=metric_review.database if year else None)
             measure_choice = pending_choice(history) if metric_review is None else None
             with phase('planning'):
-                if metric_review is not None:
+                if year is not None:
+                    entry, plan_response = year_followup(history, year)
+                    require_current(db, project_id, entry.get('dataset_context'))
+                    from app.services.documented_metrics import MetricReview
+                    confirmed_metric = entry['metric_id']
+                    metric_review = MetricReview(metric_review.database, metric_review.table_scope,
+                                                 question, confirmed=confirmed_metric)
+                elif metric_review is not None:
                     metric_review._definition()
                     plan_response = QueryPlanner.plan_query(metric_review.prompt_question(), {},
                         diagnostics=planner_diagnostics, metric_review=metric_review)
@@ -296,7 +305,7 @@ def _process_chat_message(request, db, emit, dataset_evidence):
         metric_evidence = None
         if metric_review is not None:
             from app.services.planned_analysis import UnsupportedOperation
-            metric_review.review(plan_response, check_plan=False)
+            metric_review.review(plan_response, check_plan=False, allow_inherit=not selection and year is not None)
             if requested_analysis:
                 metric_evidence = metric_review.check(requested_analysis)
                 if reply is not None and state.get('scope_plan'):
@@ -378,6 +387,8 @@ def _process_chat_message(request, db, emit, dataset_evidence):
                 measure_choice['dataset_context'] = dataset_evidence
                 if metric_review:
                     measure_choice['metric_request'] = metric_review.state()
+                    if confirmed_metric is not None:
+                        measure_choice['metric_choices'] = {'run_report': confirmed_metric}
                 agent_result={'type':'text','content':clarification_text,
                               'clarification_required':True,'analysis_status':'clarification'}
             else:

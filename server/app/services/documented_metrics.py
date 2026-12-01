@@ -258,10 +258,10 @@ class MetricReview:
         checkpoint()
         return evidence
 
-    def review(self, envelope, *, check_plan=True):
+    def review(self, envelope, *, check_plan=True, allow_inherit=False):
         if envelope.get('intent') != 'SIMPLE':
             raise ContractError('$.intent', 'Use a typed analysis, clarification or explicit unsupported outcome.')
-        if envelope.get('context_action') == 'inherit':
+        if envelope.get('context_action') == 'inherit' and not allow_inherit:
             raise UnsupportedOperation('The opt-in route needs a standalone question or a stored metric clarification.')
         if check_plan and envelope.get('analysis_plan'):
             self.check(envelope['analysis_plan'])
