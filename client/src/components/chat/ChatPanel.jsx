@@ -8,6 +8,7 @@ import { Send, Bot, User, Table2, ArrowUpRight, CircleCheck, CircleX, TriangleAl
 
 import { chatPresentation, chatContent } from "./resultPresentation";
 import { progressState, STAGES } from "./progressState";
+import { clarificationReplyMatchesScope } from "../../context/chatRequest.js";
 
 function ChatProgress({ message }) {
   const [now, setNow] = useState(() => performance.now());
@@ -72,17 +73,48 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
   };
   const visibleHistory = showPast ? (past?.projectId === activeProjectId ? past.messages : []) : chatHistory;
   const [inputText, setInputText] = useState("");
+  const [replyTarget, setReplyTarget] = useState(null);
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
   const scopedDatabase = databases.find(database => database.id === databaseScopeId);
+  const clarificationId = clarificationMessage?.clarification?.id;
+  const isReplyingToClarification = clarificationReplyMatchesScope(replyTarget, {
+    projectId: activeProjectId, databaseScopeId, databaseScopedMode, clarificationId,
+  });
   const canSend = Boolean(activeProjectId && (databaseScopedMode ? scopedDatabase : chatDatasetId)) && !chatLoading;
   const currentTarget = databaseScopedMode ? scopedDatabase?.filename : datasetName;
+
+  useEffect(() => {
+    if (replyTarget && !clarificationReplyMatchesScope(replyTarget, {
+      projectId: activeProjectId, databaseScopeId, databaseScopedMode, clarificationId,
+    })) setReplyTarget(null);
+  }, [replyTarget, activeProjectId, databaseScopeId, databaseScopedMode, clarificationId]);
 
   const handleSend = (e) => {
     e.preventDefault();
     if (!inputText.trim() || !canSend) return;
-    sendChatMessage(inputText.trim());
+    const message = inputText.trim();
     setInputText("");
+    if (isReplyingToClarification) {
+      const target = replyTarget;
+      sendChatMessage(message, { kind: 'free_text', ...target }).finally(() => {
+        setReplyTarget(current => current?.clarificationId === target.clarificationId ? null : current);
+      });
+    } else sendChatMessage(message);
+  };
+
+  const beginClarificationReply = (clarification) => {
+    const projectId = clarification.project_id ?? activeProjectId;
+    if (projectId !== activeProjectId || !databases.some(database => database.id === clarification.database_id)) return;
+    setDatabaseScopedMode(true);
+    setDatabaseScopeId(clarification.database_id);
+    setReplyTarget({
+      projectId,
+      databaseId: clarification.database_id,
+      tableScope: clarification.table_scope ?? null,
+      clarificationId: clarification.id,
+    });
+    inputRef.current?.focus();
   };
 
   // Scroll to bottom on updates
@@ -228,12 +260,26 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
 
                   {!showPast && msg === clarificationMessage && msg.clarification && (
                     <div className="chat-clarification-options" role="group" aria-label="Clarification choices">
-                      {msg.clarification.options.map(option => (
+                      {(msg.clarification.options ?? []).map(option => (
                         <button key={option.id} type="button" className="btn btn-secondary" disabled={chatLoading}
                           onClick={() => selectClarification(msg.clarification.id, option)}>
                           {option.label}
                         </button>
                       ))}
+                      {!msg.clarification.options?.length && msg.clarification.database_id && <>
+                        <button type="button" className="btn btn-secondary" disabled={chatLoading || (msg.clarification.project_id && msg.clarification.project_id !== activeProjectId) || !databases.some(database => database.id === msg.clarification.database_id)}
+                          aria-pressed={isReplyingToClarification && replyTarget?.clarificationId === msg.clarification.id}
+                          onClick={() => beginClarificationReply(msg.clarification)}>
+                          {isReplyingToClarification && replyTarget?.clarificationId === msg.clarification.id
+                            ? 'Replying to this clarification' : 'Reply to this clarification'}
+                        </button>
+                        <button type="button" className="btn btn-secondary" disabled={chatLoading}
+                          onClick={() => setReplyTarget(null)}>
+                          Start a fresh question
+                        </button>
+                      </>}
+                      {!msg.clarification.options?.length && msg.clarification.database_id && (msg.clarification.project_id && msg.clarification.project_id !== activeProjectId || !databases.some(database => database.id === msg.clarification.database_id)) &&
+                        <p role="status">This database is no longer available. Start a fresh question.</p>}
                     </div>
                   )}
 
@@ -275,7 +321,7 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
           rows={2}
           aria-label="Question for the analyst"
           className="input-text"
-          placeholder={databaseScopedMode ? scopedDatabase ? "Ask a question about this database…" : "Select a database above" : chatDatasetId ? "Ask a question about your data…" : "Select a table or enable database scope"}
+          placeholder={isReplyingToClarification ? "Reply to the documented metric clarification…" : databaseScopedMode ? scopedDatabase ? "Ask a question about this database…" : "Select a database above" : chatDatasetId ? "Ask a question about your data…" : "Select a table or enable database scope"}
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           onKeyDown={(e) => {

@@ -305,6 +305,53 @@ class DocumentedMetricsTest(DatasetContextRoutes):
         self.assertEqual(result['results']['documented_metric']['authority'],'explicit_user_column')
         self.assertIsNone(result['results']['documented_metric']['unit'])
 
+    def test_database_free_text_clarification_resumes_original_scope_and_rejects_stale_context(self):
+        clarification = {'intent':'SIMPLE','context_action':'clarify',
+                         'clarification':'Which documented metric should I use?'}
+        _, pending = self.send_metric('Show unusual surplus.', clarification)
+        self.assertEqual(pending['analysis_status'], 'clarification', pending)
+        self.assertEqual(pending['clarification']['options'], [])
+        self.assertEqual(pending['clarification']['project_id'], 'first')
+        self.assertEqual(pending['clarification']['database_id'], self.work['id'])
+        self.assertIsNone(pending['clarification'].get('table_scope'))
+
+        _, restored = self.request('GET', '/projects/first/pending-clarification')
+        self.assertEqual(restored['clarification']['id'], pending['clarification']['id'])
+        self.assertEqual(restored['clarification']['project_id'], 'first')
+        self.assertEqual(restored['clarification']['database_id'], self.work['id'])
+
+        _, confirmation = self.send_metric('net_proceeds', self.draft('net'),
+                                           clarification_id=pending['clarification']['id'])
+        self.assertEqual(confirmation['analysis_status'], 'clarification', confirmation)
+        self.assertIn('run_report', {option['id'] for option in confirmation['clarification']['options']})
+        self.assertEqual(confirmation['clarification']['database_id'], self.work['id'])
+        completed = self.choose(confirmation, 'run_report')['result']
+        self.assertEqual(completed['analysis_status'], 'complete', completed)
+        self.assertEqual(completed['results']['data'], [{'Profit': 30}])
+        self.assertEqual(completed['results']['units'], {'Profit': 'USD'})
+        saved = next(item for item in self.saved() if item['id'] == completed['id'])
+        self.assertEqual(saved['result']['data'], [{'Profit': 30}])
+        self.assertEqual(saved['datasetContext']['datasets'][self.work['id']], self.revision)
+
+        _, stale = self.send_metric('Show unusual surplus.', clarification)
+        saved_ids = {item['id'] for item in self.saved()}
+        self.replace('first', self.work, self.work_doc('EUR'))
+        self.model.reset_mock()
+        status, error = self.request('POST', '/chat/message', {
+            'project_id': 'first', 'database_id': self.work['id'],
+            'clarification_id': stale['clarification']['id'], 'message': 'net_proceeds'})
+        self.assertEqual(status, 409, error)
+        self.assertIn('context changed', str(error).lower())
+        self.model.assert_not_called()
+        self.assertEqual({item['id'] for item in self.saved()}, saved_ids)
+
+        self.model.reset_mock()
+        status, error = self.request('POST', '/chat/message', {
+            'project_id': 'second', 'database_id': self.work['id'],
+            'clarification_id': stale['clarification']['id'], 'message': 'net_proceeds'})
+        self.assertIn(status, (400, 404, 409), error)
+        self.model.assert_not_called()
+
     def test_unsupported_and_isolation_stop_without_calculation(self):
         _, report = self.send_metric('Show margin rate',None,calls=0)
         self.assertEqual(report['analysis_status'],'unsupported',report)

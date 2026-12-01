@@ -182,7 +182,7 @@ def get_pending_clarification(project_id: str, db: Session = Depends(get_db)):
         return None
     return {"id": latest.id, "role": latest.role, "content": latest.content,
             "type": latest.type, "analysis_status": "clarification",
-            "clarification": choice_payload(latest.id, state)}
+            "clarification": choice_payload(latest.id, state, project_id)}
 
 
 @router.get("/{project_id}/messages")

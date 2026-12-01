@@ -1,7 +1,7 @@
 import React, { createContext, useState, useEffect, useContext, useRef } from "react";
 
 import { isAnalysisSource } from './catalogSelection.js';
-import { chatRequestBody } from './chatRequest.js';
+import { chatRequestBody, clarificationReplyMatchesScope } from './chatRequest.js';
 import { requestWatchdog } from "./requestWatchdog.js";
 
 const ProjectContext = createContext(null);
@@ -265,12 +265,17 @@ export const ProjectProvider = ({ children }) => {
   }, [activeProjectId]);
 
   // 8. Post a typed chat message or select a saved clarification option.
-  const sendChatMessage = async (msg, selection) => {
+  const sendChatMessage = async (msg, continuation) => {
+    const isChoice = continuation?.kind === 'choice';
+    const isTextReply = continuation?.kind === 'free_text';
     const scopedDatabase = databaseScopedMode && databases.find(database => database.id === databaseScopeId);
-    if (!activeProjectId || (!selection && (databaseScopedMode
+    if (!activeProjectId || (isTextReply && !clarificationReplyMatchesScope(continuation, {
+      projectId: activeProjectId, databaseScopeId, databaseScopedMode,
+      clarificationId: clarificationMessage?.clarification?.id,
+    })) || (!isChoice && !isTextReply && (databaseScopedMode
       ? !scopedDatabase
-      : !isAnalysisSource(chatDatasetId, datasets)))) return;
-    const projId = activeProjectId;
+      : !isAnalysisSource(chatDatasetId, datasets)))) return null;
+    const projId = isTextReply ? continuation.projectId : activeProjectId;
     const dsId = scopedDatabase ? null : chatDatasetId;
     if (pendingProjects.current.has(projId)) return;
     pendingProjects.current.add(projId);
@@ -278,7 +283,7 @@ export const ProjectProvider = ({ children }) => {
     const id = crypto.randomUUID();
     const pendingId = id + "-reply";
     const startedAt = performance.now();
-    const datasetName = selection ? null : scopedDatabase?.filename || datasets.find((dataset) => dataset.id === dsId)?.filename || dsId;
+    const datasetName = isChoice ? null : scopedDatabase?.filename || datasets.find((dataset) => dataset.id === dsId)?.filename || dsId;
     const updateHistory = (update) => setHistoryByProject((previous) => ({
       ...previous,
       [projId]: update(previous[projId] ?? []),
@@ -294,11 +299,15 @@ export const ProjectProvider = ({ children }) => {
 
     const watchdog = requestWatchdog((Number(import.meta.env.VITE_CHAT_REQUEST_TIMEOUT_SECONDS) || 135) * 1000);
     try {
-      const endpoint = selection ? "clarification" : "message";
-      const body = selection
-        ? { project_id: projId, clarification_id: selection.clarificationId, option_id: selection.optionId }
+      const endpoint = isChoice ? "clarification" : "message";
+      const body = isChoice
+        ? { project_id: projId, clarification_id: continuation.clarificationId, option_id: continuation.optionId }
         : chatRequestBody(projId, msg, {
-          databaseScopedMode, databaseScopeId: scopedDatabase?.id, datasetId: dsId,
+          databaseScopedMode: isTextReply || databaseScopedMode,
+          databaseScopeId: isTextReply ? continuation.databaseId : scopedDatabase?.id,
+          datasetId: dsId,
+          clarificationId: isTextReply ? continuation.clarificationId : null,
+          tableScope: isTextReply ? continuation.tableScope : null,
         });
       const response = await watchdog.wait(fetch(`${BACKEND_URL}/chat/${endpoint}/stream`, {
         signal: watchdog.signal,
@@ -324,8 +333,8 @@ export const ProjectProvider = ({ children }) => {
             const event = JSON.parse(line);
             if (event.stage === "unsupported" || event.stage === "completed" || event.stage === "failed" || event.stage === "incomplete" || event.stage === "clarification" || event.stage === "timed_out" || event.stage === "cancelled") {
               const result = event.result ?? {};
-              if (selection && event.status_code === 409) {
-                updateHistory(messages => messages.map(message => message.clarification?.id === selection.clarificationId
+              if ((isChoice || isTextReply) && event.status_code === 409) {
+                updateHistory(messages => messages.map(message => message.clarification?.id === continuation.clarificationId
                   ? { ...message, clarification: null } : message));
               }
               updateReply({
@@ -337,7 +346,7 @@ export const ProjectProvider = ({ children }) => {
                 stage: event.stage,
                 elapsedMs: performance.now() - startedAt,
               });
-              return;
+              return { ...result, stage: event.stage, status_code: event.status_code, error: event.error };
             }
             updateReply({ stage: event.stage });
           }
@@ -347,6 +356,7 @@ export const ProjectProvider = ({ children }) => {
       }
     } catch (error) {
       updateReply({ pending: false, stage: watchdog.expired ? "timed_out" : "failed", content: error.message, elapsedMs: performance.now() - startedAt });
+      return { error: error.message, stage: watchdog.expired ? "timed_out" : "failed" };
     } finally {
       watchdog.dispose();
       pendingProjects.current.delete(projId);
@@ -416,7 +426,7 @@ export const ProjectProvider = ({ children }) => {
       uploadDatabase,
       replaceDatabaseContext,
       sendChatMessage,
-      selectClarification: (clarificationId, option) => sendChatMessage(option.label, { clarificationId, optionId: option.id }),
+      selectClarification: (clarificationId, option) => sendChatMessage(option.label, { kind: 'choice', clarificationId, optionId: option.id }),
       loadSavedAnalyses,
       expandRanking,
       deleteSavedAnalysis,

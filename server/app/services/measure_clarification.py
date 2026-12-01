@@ -16,10 +16,14 @@ def pending_choice(history):
     return ((history or {}).get('unresolved_request') or {}).get('measure_choice')
 
 
-def choice_payload(message_id, state):
+def choice_payload(message_id, state, project_id=None):
+    metric_request = state.get('metric_request') or {}
     return {
         'id': message_id,
+        **({'project_id': project_id} if project_id else {}),
         **({'dataset_id': state['dataset_id']} if state.get('dataset_id') else {}),
+        **({'database_id': metric_request['database']} if metric_request.get('database') else {}),
+        **({'table_scope': metric_request['table_scope']} if metric_request.get('table_scope') else {}),
         'options': [{'id': field, 'label': state.get('labels',{}).get(field,field)} for field in state['options']],
     }
 

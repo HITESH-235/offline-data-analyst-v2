@@ -498,7 +498,7 @@ def _process_chat_message(request, db, emit, dataset_evidence):
         **{k: v for k, v in agent_result.items() if k not in ("content", "type")},
     }
     if 'measure_choice' in metadata.get('unresolved_intent', {}):
-        response['clarification'] = choice_payload(assistant_id, measure_choice)
+        response['clarification'] = choice_payload(assistant_id, measure_choice, project_id)
     if selection and failed:
         # The saved choice remains available after a transient calculation error.
         return {"role": "assistant", "type": "text", "content": content,
