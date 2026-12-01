@@ -125,3 +125,60 @@ class IngestionAndFilterTypesTest(DatasetContextRoutes):
         status, subset = self.request('POST','/analysis/execute-plan',request)
         self.assertEqual(status, 200, subset)
         self.assertEqual(subset['data'], [{'Total':8}])
+        request['plan']['filters'][0]['value_type'] = 'string'
+        status, error = self.request('POST','/analysis/execute-plan',request)
+        self.assertEqual(status, 400, error)
+        self.assertIn('not text',error['detail'])
+
+    def test_explicit_text_filter_keeps_literal_spellings_after_reopening(self):
+        path = self.root/'instrument.sqlite'
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.executescript("""
+                CREATE TABLE pulses(record_id TEXT PRIMARY KEY, observed TEXT, strength INTEGER);
+                INSERT INTO pulses VALUES ('D1','2024-01-02',7),
+                    ('D2','2024-01-02T00:00:00Z',11), ('D3','2024-01-02 00:00:00+00:00',13),
+                    ('D4','2024-01-03',17), ('D5',NULL,19);
+            """)
+            literal, = conn.execute("SELECT record_id FROM pulses WHERE observed='2024-01-02'").fetchone()
+            dates = [row[0] for row in conn.execute("SELECT record_id FROM pulses WHERE date(observed)='2024-01-02'")]
+            membership = [row[0] for row in conn.execute(
+                "SELECT record_id FROM pulses WHERE observed IN ('2024-01-02','2024-01-02 00:00:00+00:00')")]
+        upload = self.upload('first', path)
+        table, = upload['tables']
+
+        def send(predicate):
+            plan = {'source':{'tables':[table]}, 'outputs':[{'id':'selected','kind':'aggregation','parameters':{
+                'group_by':['record_id'], 'measures':[{'id':'strength','operation':'sum','column':'strength','label':'Strength'}],
+                'filters':[predicate]}}], 'chart_scope':{'preference':'disabled'}}
+            status, result = self.chat({'intent':'SIMPLE','analysis_plan':plan},
+                                       data={'dataset_id':table,'authorized_analysis':plan})
+            self.assertEqual(status,200,result)
+            return result
+
+        query = {'column':'observed','operator':'==','value':'2024-01-02'}
+        for predicate, expected in [
+            ({**query,'value_type':'string'}, [literal]),
+            ({**query,'value_type':'string','operator':'in','value':['2024-01-02','2024-01-02 00:00:00+00:00']}, membership),
+            ({**query,'value_type':'date','date_part':'date'}, dates),
+        ]:
+            with self.subTest(predicate=predicate):
+                result = send(predicate)
+                self.assertEqual(result['analysis_status'],'complete',result)
+                found = [row['record_id'] for row in result['results']['data']]
+                self.assertEqual(found,expected)
+                records = self.request('GET','/projects/first/analyses')[1]
+                saved = next(report for report in records if report['id']==result['id'])
+                output, = saved['analysisPackage']['tables']
+                self.assertEqual(output['parameters']['filters'],[predicate])
+                self.assertEqual([row['record_id'] for row in saved['result']['data']],expected)
+
+        history = {record['id'] for record in self.request('GET','/projects/first/analyses')[1]}
+        for predicate in (dict(query, value_type='string', operator='>'),
+                          dict(query, value_type='string', value=10),
+                          dict(query, value_type='date', value='2024-02-31')):
+            with self.subTest(invalid=predicate):
+                result = send(predicate)
+                self.assertNotEqual(result['analysis_status'],'complete')
+                self.assertFalse(result.get('results'))
+                self.assertFalse(result['analysis_package']['charts'])
+        self.assertEqual({record['id'] for record in self.request('GET','/projects/first/analyses')[1]},history)

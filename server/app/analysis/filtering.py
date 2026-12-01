@@ -119,7 +119,12 @@ def _predicate(df, condition):
         return series.isna() if operator == '==' else series.notna()
     if df.attrs.get('sqlite_join_values') and series.dtype == object:
         return _sqlite_storage_filter(series, column, operator, kind, values)
-    date_filter = kind == 'date' or is_datetime64_any_dtype(series) or (operator != 'contains' and bool(values) and all(isinstance(item, str) and ISO_DATE.fullmatch(item) for item in values))
+    if kind == 'string' and not isinstance(series.dtype, pd.StringDtype):
+        if not series.dropna().map(lambda item: isinstance(item, str)).all():
+            raise ValueError(f'Column {column!r} is not text.')
+    date_filter = kind == 'date' or (kind != 'string' and (
+        is_datetime64_any_dtype(series) or (operator != 'contains' and bool(values)
+            and all(isinstance(item, str) and ISO_DATE.fullmatch(item) for item in values))))
     if date_filter:
         if isinstance(value,str) and value in df.columns:
             raise ValueError(f'{value!r} names a column, not an ISO date literal. Use value_column instead of value, with value_type="date" and date_part="date" for calendar-date comparison. Use comparison_summary for numerator, denominator and percentage.')
@@ -135,12 +140,12 @@ def _predicate(df, condition):
         if converted.isna().any():
             raise ValueError('Date comparison values cannot be null.')
         value = list(converted) if operator == 'in' else converted[0]
-    elif is_bool_dtype(series) or kind == 'boolean':
+    elif kind == 'boolean' or (kind != 'string' and is_bool_dtype(series)):
         if not is_bool_dtype(series) and not series.dropna().map(lambda item: isinstance(item,bool)).all():
             raise ValueError(f'Column {column!r} is not boolean.')
         if not all(isinstance(item, bool) for item in values) or operator not in ('==','!=','in'):
             raise ValueError('Boolean filters require boolean values and ==, !=, or in.')
-    elif _numeric_column(df, series) or kind == 'number':
+    elif kind == 'number' or (kind != 'string' and _numeric_column(df, series)):
         if not _numeric_column(df, series, explicitly_numeric=kind == 'number'):
             raise ValueError(f'Column {column!r} is not numeric.')
         if operator == 'contains' or not all(type(item) is int or (type(item) is float and math.isfinite(item))
