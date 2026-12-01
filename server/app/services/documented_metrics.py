@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import json
+import math
 import re
 
 from fastapi import HTTPException
@@ -31,6 +32,37 @@ _AGGREGATE_LABELS = {
 
 def _text(value):
     return ' '.join(value.casefold().strip().split())
+
+
+def _declared_value_kind(declared_type):
+    """Return the value kind implied by a SQLite declaration, when known."""
+    value = str(declared_type or '').upper()
+    if any(token in value for token in ('INT', 'REAL', 'FLOA', 'DOUB', 'NUM', 'DEC')):
+        return 'number'
+    if any(token in value for token in ('CHAR', 'CLOB', 'TEXT', 'STRING')):
+        return 'string'
+    if any(token in value for token in ('DATE', 'TIME')):
+        return 'date'
+    return None
+
+
+def _predicate_values_match_kind(value, operator, kind):
+    if value is None:
+        return operator in ('==', '!=')
+    values = value if operator == 'in' and isinstance(value, list) else [value]
+    if operator == 'in' and not isinstance(value, list):
+        return False
+    if any(item is None for item in values):
+        return False
+    if kind == 'number':
+        return all(type(item) is int or type(item) is float and math.isfinite(item)
+                   for item in values)
+    if kind == 'string':
+        return all(isinstance(item, str) for item in values)
+    if kind == 'date':
+        # Date literals are represented as ISO strings in the existing contract.
+        return all(isinstance(item, str) for item in values)
+    return True
 
 
 # Binding vocabulary, not a free-form intent parser. The remaining scope is
@@ -128,7 +160,7 @@ class MetricReview:
         return {**spec, 'table': self.database + '::' + spec['table'], 'id': ident}
 
     def planning_context(self):
-        catalog = {'tables': {name: {'columns': entry['columns'], **(
+        catalog = {'tables': {name: {'columns': entry['columns'], 'data_types': entry.get('data_types', {}), **(
             {'documentation': entry['documented_semantics']} if entry.get('documented_semantics') else {})}
             for name, entry in self.tables.items()}, 'relationships': self.catalog['relationships']}
         if self.table_scope is not None:
@@ -174,6 +206,37 @@ class MetricReview:
             refs += [pred[key] for pred in p.get('filters', []) for key in ('column', 'value_column') if pred.get(key)]
             if any(self._origin(source, name) is None for name in refs):
                 raise ContractError('$.analysis_plan.outputs', 'Every input column needs an exact, unambiguous source binding.')
+            for index, predicate in enumerate(p.get('filters', [])):
+                path = f"$.analysis_plan.outputs[{out['id']}].parameters.filters[{index}]"
+                origin = self._origin(source, predicate['column'])
+                if origin is None:
+                    continue  # The exact source binding error above is more useful.
+                left_kind = _declared_value_kind(self.tables[origin[0]].get('data_types', {}).get(origin[1]))
+                value_type = predicate.get('value_type')
+                if 'value_column' in predicate:
+                    other = self._origin(source, predicate['value_column'])
+                    right_kind = (_declared_value_kind(self.tables[other[0]].get('data_types', {}).get(other[1]))
+                                  if other else None)
+                    if value_type == 'number' and any(kind not in (None, 'number')
+                                                      for kind in (left_kind, right_kind)):
+                        raise ContractError(path, 'Numeric column comparisons require numeric source columns.')
+                    if value_type == 'date' and any(kind not in (None, 'date', 'string')
+                                                    for kind in (left_kind, right_kind)):
+                        raise ContractError(path, 'Date comparisons require date-compatible source columns.')
+                    if value_type == 'string' or value_type == 'boolean':
+                        raise ContractError(path, 'Column comparisons support numeric or date-compatible values only.')
+                    if value_type is None and any(kind == 'string' for kind in (left_kind, right_kind)):
+                        raise ContractError(path, 'Text columns in a comparison require an explicit date comparison or a supported numeric type.')
+                    continue
+                expected_type = {'number': 'number', 'string': 'string', 'date': 'date'}.get(left_kind)
+                compatible_type = (value_type == expected_type
+                                   or expected_type == 'string' and value_type == 'date')
+                if value_type is not None and expected_type is not None and not compatible_type:
+                    raise ContractError(path, f"Column {origin[1]!r} is declared {self.tables[origin[0]].get('data_types', {}).get(origin[1])}; use a compatible value_type.")
+                literal_kind = value_type or expected_type
+                if literal_kind in ('number', 'string', 'date') and not _predicate_values_match_kind(
+                        predicate.get('value'), predicate['operator'], literal_kind):
+                    raise ContractError(path, f"The filter literal type does not match value_type={literal_kind!r}; do not quote or coerce values.")
 
     def semantic(self, plan, definition):
         """Validator B compares independent authority with the proposed calculation."""

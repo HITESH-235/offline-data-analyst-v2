@@ -310,6 +310,91 @@ class M4GeneralizationTest(DatasetContextRoutes):
                 chart_table=next(t for t in saved['analysisPackage']['tables'] if t['id']==chart['table_id'])
                 self.assertEqual(chart_table['result']['data'],output['data'])
 
+    def test_dispatch_integer_year_filter_uses_declared_type_and_preserves_numeric_safeguards(self):
+        expected = self.independent(self.dispatch_path, """
+            SELECT t.sector,SUM(r.amount_eur) FROM receipts r
+            JOIN settlements s USING(settlement_id) JOIN territories t USING(territory_id)
+            WHERE s.settlement_year=2025 AND s.state='cleared'
+            GROUP BY t.sector ORDER BY t.sector
+        """)
+        self.assertEqual(expected, [('North', 120), ('South', 75)])
+        year_filter = {'column':'settlement_year','operator':'==','value':2025,'value_type':'number'}
+        filters = [year_filter,
+                   {'column':'record_state','operator':'==','value':'cleared','value_type':'string'}]
+        draft = self.draft(self.dispatch,self.dispatch_tables,'amount_eur','sector',filters)
+
+        # Replays the frozen question through normal chat with a controlled draft.
+        status, pending = self.send('Show yield by sector for 2025 with a chart.', self.dispatch, draft)
+        self.assertEqual(status, 200, pending)
+        self.assertEqual(pending['analysis_status'], 'clarification', pending)
+        call = self.model.call_args
+        prompt = call.kwargs['prompt']
+        self.assertIn('"data_types"', prompt)
+        self.assertIn('"settlement_year":"INTEGER"', prompt)
+        self.assertIn('value_type is date|number|string|boolean, not a SQL type', call.kwargs['system_prompt'])
+        self.assertIn('INTEGER/REAL/NUMERIC maps to number', call.kwargs['system_prompt'])
+        result = self.report_from(pending)
+        self.assertEqual(result['analysis_status'], 'complete', result)
+        self.assertEqual(result['results']['data'], [
+            {'sector':'North','Cleared yield':120}, {'sector':'South','Cleared yield':75}])
+        self.assertEqual(len(result['analysis_package']['charts']), 1)
+        self.assertEqual(result['analysis_plan']['outputs'][0]['parameters']['filters'], filters)
+        self.assertEqual(self.independent(self.dispatch_path, """
+            SELECT r.receipt_id FROM receipts r JOIN settlements s USING(settlement_id)
+            WHERE s.settlement_year=2025 AND s.state='cleared' ORDER BY r.receipt_id
+        """), [(101,), (102,), (105,), (106,)])
+        saved = next(row for row in self.saved() if row['id']==result['id'])
+        self.assertEqual(saved['result']['data'], result['results']['data'])
+        self.assertEqual(saved['analysisPackage']['charts'], result['analysis_package']['charts'])
+
+        # A quoted year is not normalized to an integer. Validator A rejects it
+        # before presenting the scope confirmation or saving a result.
+        wrong = self.draft(self.dispatch,self.dispatch_tables,'amount_eur','sector',[
+            {'column':'settlement_year','operator':'==','value':'2025','value_type':'string'},
+            filters[1]])
+        with patch('app.services.planned_analysis.execute') as execute:
+            status, rejected = self.send('Show yield by sector for 2025 with a chart.',
+                                        self.dispatch, replies=[wrong, wrong])
+            execute.assert_not_called()
+        self.assertEqual(status, 200, rejected)
+        self.assertEqual(rejected['analysis_status'], 'incomplete', rejected)
+        self.assertFalse(rejected.get('results'))
+        self.assertFalse(rejected.get('analysis_package', {}).get('charts'))
+        self.assertEqual([row['id'] for row in self.saved()], [result['id']])
+
+        invalid_type = self.draft(self.dispatch,self.dispatch_tables,'amount_eur','sector',[
+            {'column':'settlement_year','operator':'==','value':2025,'value_type':'integer'},
+            filters[1]])
+        with patch('app.services.planned_analysis.execute') as execute:
+            status, invalid_alias = self.send('Show yield by sector for 2025 with a chart.',
+                                              self.dispatch, replies=[invalid_type, invalid_type])
+            execute.assert_not_called()
+        self.assertEqual(status, 200, invalid_alias)
+        self.assertEqual(invalid_alias['analysis_status'], 'incomplete', invalid_alias)
+        self.assertFalse(invalid_alias.get('results'))
+        self.assertFalse(invalid_alias.get('analysis_package', {}).get('charts'))
+        self.assertEqual([row['id'] for row in self.saved()], [result['id']])
+
+        # Raw planner JSON retains the token until M2's decoder rejects an
+        # unrepresentable numeric literal; it never becomes a rounded proposal.
+        unsafe = self.draft(self.dispatch,self.dispatch_tables,'amount_eur','sector',[
+            {'column':'settlement_year','operator':'==','value':9007199254740993,'value_type':'number'},
+            filters[1]])
+        raw = json.dumps(unsafe, separators=(',', ':')).replace(
+            '"value":9007199254740993', '"value":9007199254740993.0000000001')
+        self.model.reset_mock()
+        self.model.return_value = raw
+        self.model.side_effect = None
+        status, unsafe_result = self.request('POST','/chat/message',{'project_id':'first',
+            'database_id':self.dispatch['id'],'message':'Show yield by sector for 9007199254740993 with a chart.'})
+        self.model.side_effect = AssertionError('Unexpected planner call')
+        self.assertEqual(status, 200, unsafe_result)
+        self.assertNotEqual(unsafe_result.get('analysis_status'), 'clarification', unsafe_result)
+        self.assertNotEqual(unsafe_result.get('analysis_status'), 'complete', unsafe_result)
+        self.assertFalse(unsafe_result.get('results'))
+        self.assertFalse(unsafe_result.get('analysis_package', {}).get('charts'))
+        self.assertEqual([row['id'] for row in self.saved()], [result['id']])
+
     def test_misleading_label_is_bound_and_wrong_measure_never_publishes(self):
         wrong=self.draft(self.dispatch,self.dispatch_tables,'fee_eur','sector',self.filters_dispatch(),label='Cleared yield')
         status,rejected=self.send('Show yield by sector for 2025.',self.dispatch,replies=[wrong,wrong])

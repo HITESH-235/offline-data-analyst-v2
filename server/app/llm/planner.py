@@ -12,6 +12,8 @@ STANDALONE_PLANNER_CONTRACT = planner_instructions(can_inherit=False)
 METRIC_CONTRACT = (
     'Return JSON. Select exact catalog table IDs from this database. Use documented metric definitions, '
     'preserving the requested filters, dates, grouping and display. Use one measure in each output. '
+    'value_type is date|number|string|boolean, not a SQL type: SQLite INTEGER/REAL/NUMERIC maps to number, TEXT/CHAR to string. '
+    'Match literal JSON types; numeric values are numbers, never quoted strings. '
     'Shape: {intent:"SIMPLE",analysis_plan:{source:{tables:[ID],join_keys?:[{from_table,from_column,to_table,to_column}]},'
     'outputs:[{id,kind:"aggregation",parameters:{measures:[{id,column,operation,label}],'
     'group_by?:[column],filters?:[{column,operator,value,value_type?}],sort_by?,ascending?,limit?}}],'
