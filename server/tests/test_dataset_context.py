@@ -164,6 +164,50 @@ class DatasetContextRoutes(unittest.TestCase):
             self.model.side_effect = AssertionError('Unexpected inference')
 
 class DatasetContextTest(DatasetContextRoutes):
+    def test_dashboard_database_inventory_uses_upload_ids_and_active_context_versions(self):
+        # Both multipart uploads use the same browser-visible filename, but the
+        # backend-issued identities and schemas remain distinct.
+        duplicate = self.upload('first', self.flight_db)
+        self.assertEqual((self.heat['filename'], self.flight['filename'], duplicate['filename']),
+                         ('observations.sqlite',) * 3)
+        self.assertEqual(len({self.heat['id'], self.flight['id'], duplicate['id']}), 3)
+
+        def inventory(project):
+            return self.request('GET', f'/datasets/project/{project}/databases')
+
+        status, rows = inventory('first')
+        self.assertEqual(status, 200)
+        self.assertEqual({row['id'] for row in rows}, {self.heat['id'], duplicate['id']})
+        by_id = {row['id']: row for row in rows}
+        self.assertEqual(by_id[self.heat['id']]['tables'], ['bays', 'readings'])
+        self.assertEqual(by_id[duplicate['id']]['tables'], ['stations', 'trips'])
+        self.assertIsNone(by_id[self.heat['id']]['context_version_id'])
+        preview_status, preview = self.request('GET',
+            f'/datasets/project/first/{self.heat["id"]}::readings/preview')
+        self.assertEqual(preview_status, 200, preview)
+        self.assertEqual(preview['columns'], ['bay', 'joules', 'backup'])
+
+        heat_revision = self.replace('first', self.heat, self.heat_context())
+        flight_revision = self.replace('first', duplicate, self.flight_context())
+        _, rows = inventory('first')
+        by_id = {row['id']: row for row in rows}
+        self.assertEqual(by_id[self.heat['id']]['context_version_id'], heat_revision)
+        self.assertEqual(by_id[duplicate['id']]['context_version_id'], flight_revision)
+        second_status, second_rows = inventory('second')
+        self.assertEqual(second_status, 200)
+        self.assertEqual({row['id'] for row in second_rows}, {self.flight['id']})
+        self.assertNotIn(self.heat['id'], {row['id'] for row in second_rows})
+        self.assertNotIn(duplicate['id'], {row['id'] for row in second_rows})
+
+        invalid = self.heat_context()
+        invalid['tables']['readings']['columns']['not_a_column'] = {}
+        status, error = self.request('PUT', self.context_path('first', self.heat), invalid)
+        self.assertEqual(status, 400, error)
+        _, rows_after = inventory('first')
+        after = {row['id']: row for row in rows_after}
+        self.assertEqual(after[self.heat['id']]['context_version_id'], heat_revision)
+        self.assertEqual(after[duplicate['id']]['context_version_id'], flight_revision)
+
     def test_project_ingestion_version_history_and_atomic_validation(self):
         self.assertNotEqual(self.heat['id'], self.flight['id'])
         duplicate = self.upload('first', self.flight_db)

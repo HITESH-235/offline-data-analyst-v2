@@ -29,7 +29,9 @@ function ChatProgress({ message }) {
 }
 
 export const ChatPanel = ({ datasetName, onOpenResult }) => {
-  const { chatHistory, sendChatMessage, selectClarification, chatLoading, chatDatasetId, clarificationMessage, activeProjectId, loadChatHistory } = useProject();
+  const { chatHistory, sendChatMessage, selectClarification, chatLoading, chatDatasetId, clarificationMessage,
+    activeProjectId, loadChatHistory, databases, databaseScopeId, setDatabaseScopeId,
+    databaseScopedMode, setDatabaseScopedMode } = useProject();
   const [showPast, setShowPast] = useState(false);
   const [past, setPast] = useState(null);
   const [pastError, setPastError] = useState('');
@@ -72,7 +74,9 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
   const [inputText, setInputText] = useState("");
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
-  const canSend = Boolean(chatDatasetId && activeProjectId) && !chatLoading;
+  const scopedDatabase = databases.find(database => database.id === databaseScopeId);
+  const canSend = Boolean(activeProjectId && (databaseScopedMode ? scopedDatabase : chatDatasetId)) && !chatLoading;
+  const currentTarget = databaseScopedMode ? scopedDatabase?.filename : datasetName;
 
   const handleSend = (e) => {
     e.preventDefault();
@@ -97,7 +101,28 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
         </h3>
         <span className="eyebrow">Ask · explore · understand</span>
         <button className="btn btn-secondary past-chat-toggle" aria-pressed={showPast} onClick={() => setShowPast(value => !value)}>{showPast ? "Back to current chat" : "Past chats"}</button>
-        <p className="chat-dataset" title={datasetName}>{datasetName || "Select a dataset to start"}</p>
+        <p className="chat-dataset" title={databaseScopedMode ? `${scopedDatabase?.filename || ''} · ${databaseScopeId || ''}` : datasetName}>
+          {currentTarget || (databaseScopedMode ? 'Choose a database below' : 'Select a table to browse')}
+          {databaseScopedMode && scopedDatabase && <small>Database scope · {scopedDatabase.context_version_id ? 'context active' : 'no context'}</small>}
+        </p>
+        <div className="database-chat-controls">
+          <label className="database-chat-toggle">
+            <input type="checkbox" checked={databaseScopedMode} onChange={event => setDatabaseScopedMode(event.target.checked)} />
+            <span>Database-scoped analysis <small>M2C preview</small></span>
+          </label>
+          {databaseScopedMode && <>
+            <label className="database-chat-label" htmlFor="database-chat-select">Working database</label>
+            <select id="database-chat-select" className="input-text database-chat-select" value={databaseScopeId || ''}
+              onChange={event => setDatabaseScopeId(event.target.value || null)}>
+              <option value="">Select an uploaded SQLite database</option>
+              {databases.map(database => <option key={database.id} value={database.id}>{database.filename} · {database.id.slice(0, 15)}</option>)}
+            </select>
+            {scopedDatabase && <p className="database-chat-note">
+              {scopedDatabase.context_version_id ? `Context revision ${scopedDatabase.context_version_id.slice(0, 8)} is active.` : 'No semantic context is attached.'}
+              {' '}A table selected for browsing does not restrict this request.
+            </p>}
+          </>}
+        </div>
       </div>
 
       {/* Message Feed list */}
@@ -106,8 +131,8 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
         {showPast && !visibleHistory.length ? <p>{loadingPast ? "" : "No saved messages for this project."}</p> : visibleHistory.length === 0 ? (
           <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center", height: "100%", flexDirection: "column", color: "var(--text-muted)", fontSize: "13px", gap: "8px" }}>
             <Bot size={36} color="var(--accent-color)" />
-            <span>{chatDatasetId ? "Start with a question about your data." : "Choose a dataset in Projects."}</span>
-            {chatDatasetId && ["Summarize this dataset.", "Which columns have missing values?"].map((question) => (
+            <span>{databaseScopedMode ? "Start with a question about the selected database." : chatDatasetId ? "Start with a question about your data." : "Choose a table in Projects, or opt in to database-scoped analysis."}</span>
+            {(chatDatasetId || databaseScopedMode) && ["Summarize this dataset.", "Which columns have missing values?"].map((question) => (
               <button
                 key={question}
                 type="button"
@@ -250,7 +275,7 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
           rows={2}
           aria-label="Question for the analyst"
           className="input-text"
-          placeholder={chatDatasetId ? "Ask a question about your data…" : "Select a dataset first"}
+          placeholder={databaseScopedMode ? scopedDatabase ? "Ask a question about this database…" : "Select a database above" : chatDatasetId ? "Ask a question about your data…" : "Select a table or enable database scope"}
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           onKeyDown={(e) => {
@@ -258,7 +283,7 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
               handleSend(e);
             }
           }}
-          disabled={!chatDatasetId}
+          disabled={databaseScopedMode ? !scopedDatabase : !chatDatasetId}
         />
         <button
           className="btn btn-primary"

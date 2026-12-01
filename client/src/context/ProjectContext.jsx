@@ -1,6 +1,7 @@
 import React, { createContext, useState, useEffect, useContext, useRef } from "react";
 
 import { isAnalysisSource } from './catalogSelection.js';
+import { chatRequestBody } from './chatRequest.js';
 import { requestWatchdog } from "./requestWatchdog.js";
 
 const ProjectContext = createContext(null);
@@ -20,11 +21,25 @@ async function loadChatHistory(projectId, before, signal) {
   return response.json();
 }
 
+async function responseError(response, fallback) {
+  const payload = await response.json().catch(() => null);
+  const detail = payload?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) return detail.map(item => {
+    const path = Array.isArray(item.loc) ? item.loc.slice(1).join('.') : '';
+    return path ? `${path}: ${item.msg}` : item.msg;
+  }).join(' ');
+  return fallback;
+}
+
 export const ProjectProvider = ({ children }) => {
   const [projects, setProjects] = useState([]);
   const [activeProjectId, setActiveProjectId] = useState(null);
   const [activeProjectName, setActiveProjectName] = useState("Default Project");
   const [datasets, setDatasets] = useState([]);
+  const [databases, setDatabases] = useState([]);
+  const [databaseScopeId, setDatabaseScopeId] = useState(null);
+  const [databaseScopedMode, setDatabaseScopedMode] = useState(false);
   const [activeDatasetId, setActiveDatasetId] = useState(null);
   const [activeDatasetPreview, setActiveDatasetPreview] = useState(null);
   const [activeDatasetProfile, setActiveDatasetProfile] = useState(null);
@@ -57,7 +72,7 @@ export const ProjectProvider = ({ children }) => {
         if (data.length > 0) {
           if (!data.some(project => project.id === activeProjectId)) {
             selectProject(data[0].id, data[0].name);
-          }
+          } else await loadProjectDatasets(activeProjectId);
         } else {
           // Auto-create default project if none exists
           await createProject("Default Project");
@@ -68,17 +83,29 @@ export const ProjectProvider = ({ children }) => {
     }
   };
 
-  // 2. Fetch Fixed Datasets Catalog
-  const loadCatalogDatasets = async () => {
+  // Project uploads and the shared read-only catalog remain separate backend
+  // authorities, but both are returned as selectable tables by this route.
+  const loadProjectDatasets = async (projectId) => {
     try {
-      const response = await fetch(`${BACKEND_URL}/datasets/catalog`);
-      if (response.ok) {
-        const data = await response.json();
-        setDatasets(data);
-
+      const [datasetResponse, databaseResponse] = await Promise.all([
+        projectId
+          ? fetch(`${BACKEND_URL}/datasets/project/${encodeURIComponent(projectId)}`)
+          : fetch(`${BACKEND_URL}/datasets/catalog`),
+        projectId
+          ? fetch(`${BACKEND_URL}/datasets/project/${encodeURIComponent(projectId)}/databases`)
+          : Promise.resolve(null),
+      ]);
+      if (datasetResponse.ok) setDatasets(await datasetResponse.json());
+      if (databaseResponse?.ok) {
+        const items = await databaseResponse.json();
+        setDatabases(items);
+        setDatabaseScopeId(current => current && items.some(item => item.id === current) ? current : null);
+      } else if (!projectId) {
+        setDatabases([]);
+        setDatabaseScopeId(null);
       }
     } catch (error) {
-      console.error("Failed to fetch dataset catalog:", error);
+      console.error("Failed to fetch project datasets:", error);
     }
   };
 
@@ -86,7 +113,14 @@ export const ProjectProvider = ({ children }) => {
   const selectProject = async (id, name) => {
     setActiveProjectId(id);
     setActiveProjectName(name);
-    loadCatalogDatasets();
+    setDatasets([]);
+    setDatabases([]);
+    setActiveDatasetId(null);
+    setActiveDatasetPreview(null);
+    setActiveDatasetProfile(null);
+    setDatabaseScopedMode(false);
+    setDatabaseScopeId(null);
+    await loadProjectDatasets(id);
   };
 
   // 4. Create Project
@@ -159,14 +193,19 @@ export const ProjectProvider = ({ children }) => {
     setIsLoading(true);
     try {
       // Get preview
-      const prevResp = await fetch(`${BACKEND_URL}/datasets/${datasetId}/preview`);
+      const dataset = datasets.find(item => item.id === datasetId);
+      const uploadTable = dataset?.parent_db?.startsWith('upload-');
+      const previewPath = uploadTable
+        ? `/datasets/project/${encodeURIComponent(activeProjectId)}/${encodeURIComponent(datasetId)}/preview`
+        : `/datasets/${encodeURIComponent(datasetId)}/preview`;
+      const prevResp = await fetch(`${BACKEND_URL}${previewPath}`);
       if (prevResp.ok) {
         const prevData = await prevResp.json();
         if (request === datasetRequest.current) setActiveDatasetPreview(prevData);
       }
       
       // Get profile
-      const profResp = await fetch(`${BACKEND_URL}/datasets/${datasetId}/profile`);
+      const profResp = await fetch(`${BACKEND_URL}/datasets/${encodeURIComponent(datasetId)}/profile`);
       if (profResp.ok) {
         const profData = await profResp.json();
         if (request === datasetRequest.current) setActiveDatasetProfile(profData);
@@ -176,6 +215,34 @@ export const ProjectProvider = ({ children }) => {
     } finally {
       if (request === datasetRequest.current) setIsLoading(false);
     }
+  };
+
+  const uploadDatabase = async (file) => {
+    if (!activeProjectId || !file) throw new Error('Choose a project and a SQLite database file.');
+    const body = new FormData();
+    body.append('file', file);
+    const response = await fetch(`${BACKEND_URL}/datasets/project/${encodeURIComponent(activeProjectId)}`, {
+      method: 'POST', body,
+    });
+    if (!response.ok) throw new Error(await responseError(response, 'Could not upload this SQLite database.'));
+    const uploaded = await response.json();
+    await loadProjectDatasets(activeProjectId);
+    setDatabaseScopeId(uploaded.id);
+    return uploaded;
+  };
+
+  const replaceDatabaseContext = async (databaseId, file) => {
+    if (!activeProjectId || !databases.some(database => database.id === databaseId)) {
+      throw new Error('Choose a database uploaded to the current project.');
+    }
+    const document = await file.text();
+    const response = await fetch(`${BACKEND_URL}/datasets/project/${encodeURIComponent(activeProjectId)}/${encodeURIComponent(databaseId)}/context`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: document,
+    });
+    if (!response.ok) throw new Error(await responseError(response, 'Context was not replaced. The active revision is unchanged.'));
+    const version = await response.json();
+    await loadProjectDatasets(activeProjectId);
+    return version;
   };
 
   // Restore only the actionable turn. The rest of the conversation remains in Past chats.
@@ -199,16 +266,19 @@ export const ProjectProvider = ({ children }) => {
 
   // 8. Post a typed chat message or select a saved clarification option.
   const sendChatMessage = async (msg, selection) => {
-    if (!activeProjectId || (!selection && !isAnalysisSource(chatDatasetId, datasets))) return;
+    const scopedDatabase = databaseScopedMode && databases.find(database => database.id === databaseScopeId);
+    if (!activeProjectId || (!selection && (databaseScopedMode
+      ? !scopedDatabase
+      : !isAnalysisSource(chatDatasetId, datasets)))) return;
     const projId = activeProjectId;
-    const dsId = chatDatasetId;
+    const dsId = scopedDatabase ? null : chatDatasetId;
     if (pendingProjects.current.has(projId)) return;
     pendingProjects.current.add(projId);
 
     const id = crypto.randomUUID();
     const pendingId = id + "-reply";
     const startedAt = performance.now();
-    const datasetName = selection ? null : datasets.find((dataset) => dataset.id === dsId)?.filename || dsId;
+    const datasetName = selection ? null : scopedDatabase?.filename || datasets.find((dataset) => dataset.id === dsId)?.filename || dsId;
     const updateHistory = (update) => setHistoryByProject((previous) => ({
       ...previous,
       [projId]: update(previous[projId] ?? []),
@@ -227,7 +297,9 @@ export const ProjectProvider = ({ children }) => {
       const endpoint = selection ? "clarification" : "message";
       const body = selection
         ? { project_id: projId, clarification_id: selection.clarificationId, option_id: selection.optionId }
-        : { project_id: projId, dataset_id: dsId, message: msg };
+        : chatRequestBody(projId, msg, {
+          databaseScopedMode, databaseScopeId: scopedDatabase?.id, datasetId: dsId,
+        });
       const response = await watchdog.wait(fetch(`${BACKEND_URL}/chat/${endpoint}/stream`, {
         signal: watchdog.signal,
         method: "POST",
@@ -315,7 +387,6 @@ export const ProjectProvider = ({ children }) => {
   // Initial load
   useEffect(() => {
     loadProjects();
-    loadCatalogDatasets();
   }, []);
 
   return (
@@ -324,6 +395,11 @@ export const ProjectProvider = ({ children }) => {
       activeProjectId,
       activeProjectName,
       datasets,
+      databases,
+      databaseScopeId,
+      databaseScopedMode,
+      setDatabaseScopeId: (id) => setDatabaseScopeId(databases.some(database => database.id === id) ? id : null),
+      setDatabaseScopedMode,
       activeDatasetId,
       activeDatasetPreview,
       activeDatasetProfile,
@@ -337,6 +413,8 @@ export const ProjectProvider = ({ children }) => {
       deleteProject,
       selectProject,
       selectDataset,
+      uploadDatabase,
+      replaceDatabaseContext,
       sendChatMessage,
       selectClarification: (clarificationId, option) => sendChatMessage(option.label, { clarificationId, optionId: option.id }),
       loadSavedAnalyses,

@@ -41,8 +41,8 @@ The reusable tests use synthetic data and supplied plans to verify execution, pu
 
 ## Local runtime
 
-Create `datasets/` for local input files and `workspace/` for profiles and saved reports. Add CSV, JSON, or SQLite inputs before starting the stack. Select a concrete table for SQLite analysis.
+Create `datasets/` for local input files and `workspace/` for profiles and saved reports. Add CSV, JSON, or SQLite inputs before starting the stack. The dashboard can upload project SQLite databases and attach context; database-scoped chat remains an explicit preview toggle, while ordinary chat still uses a concrete selected table.
 
-Run `docker compose up --build -d` to start the stack. The frontend defaults to `http://localhost:3002` and the API docs to `http://localhost:8002/docs`. V2 retains the `/api/v1` route prefix. Provision the default local model with `docker compose exec ollama ollama pull qwen2.5-coder:7b` before making local requests. For optional hosted inference, configure `LLM_PROVIDER`, `OPENROUTER_MODEL`, and `OPENROUTER_API_KEY` in your private environment.
+Run `docker compose up --build -d` to start the stack. The frontend defaults to `http://localhost:3002` and the API docs to `http://localhost:8002/docs`. V2 retains the `/api/v1` route prefix. In the dashboard, upload a project SQLite database in Datasets, attach or replace its context JSON, then enable Database-scoped analysis and choose that upload. This preview is off by default and does not require or inherit a browsed table. Provision the default local model with `docker compose exec ollama ollama pull qwen2.5-coder:7b` before making local requests. For optional hosted inference, configure `LLM_PROVIDER`, `OPENROUTER_MODEL`, and `OPENROUTER_API_KEY` in your private environment.
 
 Run frontend checks with `node --test client/tests/*.test.mjs`. With backend dependencies available, run `PYTHONPATH=.:tests python -m unittest discover -s tests` from `server/`. These checks create their own data and require no model connection.

@@ -92,6 +92,30 @@ def read_context(project_id: str, dataset_id: str, version_id: str | None = None
     return {'dataset_id': dataset_id, 'version_id': version.id, 'document': json.loads(version.document)}
 
 
+@router.get('/project/{project_id}/databases')
+def list_project_databases(project_id: str, db: Session = Depends(get_db)):
+    """List project-owned SQLite uploads by stable ID, independent of filename."""
+    require_project(db, project_id)
+    uploads = (db.query(DBDataset).filter(DBDataset.project_id == project_id,
+                DBDataset.id.like('upload-%')).order_by(DBDataset.created_at, DBDataset.id).all())
+    result = []
+    for upload in uploads:
+        if not UPLOAD_ID.fullmatch(upload.id):
+            continue
+        active = dataset_context.version_for(db, upload.id)
+        try:
+            with dataset_context.sqlite_schema(upload.filepath) as (_, columns, _):
+                tables = list(columns)
+        except (OSError, sqlite3.Error, ValueError):
+            # Keep the upload visible if its source later becomes unavailable;
+            # chat and context validation provide the actionable failure.
+            tables = []
+        result.append({'id': upload.id, 'filename': upload.filename,
+                       'context_version_id': active.id if active else None,
+                       'tables': tables})
+    return result
+
+
 @router.get('/project/{project_id}/{dataset_id}/preview', response_model=DatasetPreview)
 def preview_project_dataset(project_id: str, dataset_id: str, db: Session = Depends(get_db)):
     require_project(db, project_id)

@@ -11,6 +11,7 @@ All paths are under `/api/v1/datasets/project/{project_id}`.
 | `POST /` (optional trailing slash handled by the router) | Multipart field `file`. Upload a standalone SQLite `.db` or `.sqlite` file in rollback-journal mode, up to 512 MiB. Returns the upload ID and qualified table IDs. |
 | `GET /` | List selectable uploaded tables in this project alongside the shared read-only catalog. |
 | `GET /{table_id}/preview` | Preview a concrete project-owned table. |
+| `GET /databases` | List uploaded database IDs, filenames, table names, and active context revision IDs for dashboard management. |
 | `PUT /{upload_id}/context` | Attach or replace the entire document, up to 64 KiB. Returns a new immutable version ID. |
 | `GET /{upload_id}/context` | Read the active document, or supply `?version_id=...` to read an older revision. |
 
@@ -37,4 +38,4 @@ A request reads the project's active versions together and combines them with th
 
 Completed reports preserve version IDs and reopen from saved evidence. A pending choice, scope confirmation, typed follow-up, or ranking rerun compares its stored evidence with the active versions before execution and again before publication. The check is conservative across the project's visible context. A changed or unprovable revision requires a fresh request. Older reports remain reopenable. Older pending actions and typed follow-ups without evidence need a fresh request. An older context-free ranking can still use the existing source fingerprint when it proves that the inputs and their metadata are unchanged. Legacy shared-catalog documentation is pinned by value for each request and fingerprinted for action freshness. The imported version store does not backfill legacy profile files.
 
-M2B keeps the concrete-table entry point and existing calculation contracts. Database-wide selection, semantic validation, replanning, and context management UI are outside this milestone.
+The dashboard exposes the same workflow through its SQLite database cards: upload, attach or replace a context JSON file, inspect the active revision, and explicitly opt into database-scoped chat. That opt-in sends the selected upload ID as `database_id`; it does not reuse the table selected for browsing. The option remains a preview and is off by default. Other file formats and broader semantic coverage remain outside this workflow.

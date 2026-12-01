@@ -133,6 +133,49 @@ class DocumentedMetricsTest(DatasetContextRoutes):
         self.assertEqual(reopened['analysisPackage'],completed['analysis_package'])
         self.assertEqual(reopened['result'],result)
 
+    def test_database_scoped_chat_ignores_browsed_table_and_pins_replaced_context(self):
+        # The browser may have a different table selected for preview. Only the
+        # explicit database_id and optional table_scope own this M2C request.
+        draft = self.draft()
+        status, first = self.send_metric('Show profit', draft, dataset_id=self.dispatch_table,
+                                         authorized_analysis=draft['analysis_plan'])
+        self.assertEqual(status, 200, first)
+        self.assertEqual(first['analysis_status'], 'complete', first)
+        self.assertEqual(first['results']['data'], [{'Profit': 30}])
+        self.assertEqual(first['results']['documented_metric']['source_table'], self.work_table)
+        self.assertEqual(first['results']['documented_metric']['context_revision'], self.revision)
+        original = next(row for row in self.saved() if row['id'] == first['id'])
+        self.assertEqual(original['datasetContext']['datasets'][self.work['id']], self.revision)
+
+        replacement = self.replace('first', self.work, self.work_doc('EUR'))
+        status, listed = self.request('GET', '/datasets/project/first/databases')
+        self.assertEqual(status, 200)
+        self.assertEqual({row['id']: row['context_version_id'] for row in listed}[self.work['id']], replacement)
+        self.assertEqual({row['id']: row['context_version_id'] for row in listed}[self.dispatch['id']],
+                         self.dispatch_revision)
+        reopened = next(row for row in self.saved() if row['id'] == first['id'])
+        self.assertEqual(reopened['datasetContext']['datasets'][self.work['id']], self.revision)
+        self.assertEqual(reopened['result']['units'], {'Profit': 'USD'})
+
+        fresh = self.send_metric('Show profit', draft, upload=self.work,
+                                 authorized_analysis=draft['analysis_plan'])[1]
+        self.assertEqual(fresh['results']['data'], [{'Profit': 30}])
+        self.assertEqual(fresh['results']['units'], {'Profit': 'EUR'})
+        self.assertEqual(fresh['results']['documented_metric']['context_revision'], replacement)
+
+        pending = self.send_metric('Show proceeds', self.draft())[1]
+        self.assertEqual(pending['analysis_status'], 'clarification', pending)
+        self.replace('first', self.work, self.work_doc('JPY'))
+        self.model.reset_mock()
+        self.model.assert_not_called()
+        status, events = self.request('POST', '/chat/clarification/stream', {
+            'project_id': 'first', 'clarification_id': pending['id'], 'option_id': 'net_proceeds'})
+        self.assertEqual(status, 200)
+        self.assertEqual(events[-1]['status_code'], 409)
+        self.assertIn('context changed', events[-1]['error'].lower())
+        self.assertIn('fresh analysis', events[-1]['error'].lower())
+        self.assertNotIn(pending['id'], {item['id'] for item in self.saved()})
+
     def test_wrong_measure_repair_and_scope_guard(self):
         year={'column':'year','operator':'==','value':2025,'value_type':'number'}
         wrong = self.draft('revenue',filters=[year])
