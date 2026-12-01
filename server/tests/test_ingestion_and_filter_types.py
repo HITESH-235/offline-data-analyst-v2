@@ -1,6 +1,8 @@
 """Production import, profiling and chat controls with independent fixture expectations."""
 from contextlib import closing
 from datetime import datetime
+import json
+from pathlib import Path
 import sqlite3
 
 import pandas as pd
@@ -129,6 +131,101 @@ class IngestionAndFilterTypesTest(DatasetContextRoutes):
         status, error = self.request('POST','/analysis/execute-plan',request)
         self.assertEqual(status, 400, error)
         self.assertIn('not text',error['detail'])
+
+    def test_workbook_preserves_literal_missing_tokens_through_profile_and_reopening(self):
+        path = self.shared/'shells.xlsx'
+        book = Workbook()
+        book.active.append(['id','tag','weight','marker'])
+        for row in [('s1','NA',7,'NULL'), ('s2',None,11,None), ('s3','010',19,None)]:
+            book.active.append(row)
+        book.save(path)
+        book.close()
+        book = load_workbook(path, read_only=True)
+        try:
+            self.assertEqual([(book.active[cell].value,book.active[cell].data_type)
+                              for cell in ('B2','B3','B4','D2')],
+                             [('NA','s'),(None,'n'),('010','s'),('NULL','s')])
+        finally:
+            book.close()
+
+        self.assertEqual(MetadataService.scan_and_profile_catalog()['newly_profiled'], ['shells.xlsx'])
+        status, profile = self.request('GET','/datasets/shells.xlsx/profile')
+        self.assertEqual(status, 200, profile)
+        self.assertEqual(profile['missing_values']['tag'], 1)
+        self.assertEqual(profile['missing_values']['marker'], 2)
+        self.assertEqual(profile['categorical_summary']['tag']['observed_values'], ['010','NA'])
+        self.assertEqual(profile['categorical_summary']['marker']['observed_values'], ['NULL'])
+        frame = DatasetManager.load_dataset_dataframe(DatasetManager.get_dataset(None,'shells.xlsx'))
+        self.assertEqual(frame['tag'].dropna().tolist(), ['NA','010'])
+        self.assertEqual(frame['marker'].dropna().tolist(), ['NULL'])
+
+        # Refresh an old statistical cache even when the workbook bytes have
+        # not changed. Legacy documentation stays attached to the same data.
+        cache_path = Path(MetadataService._get_profile_path('shells.xlsx'))
+        profile['file_info'].pop('xlsx_cell_policy')
+        profile['missing_values']['tag'] = 2
+        semantics = {'definitions':{'tag':'Literal specimen code'}}
+        profile['documented_semantics'] = semantics
+        cache_path.write_text(json.dumps(profile))
+        self.assertEqual(MetadataService.scan_and_profile_catalog()['re_profiled'], ['shells.xlsx'])
+        _, refreshed = self.request('GET','/datasets/shells.xlsx/profile')
+        self.assertEqual(refreshed['missing_values']['tag'], 1)
+        self.assertEqual(refreshed['documented_semantics'], semantics)
+        self.assertEqual(MetadataService.scan_and_profile_catalog()['skipped'], ['shells.xlsx'])
+
+        predicate = {'column':'tag','operator':'==','value':'NA','value_type':'string'}
+        plan = {'source':{'tables':['shells.xlsx']},'outputs':[{'id':'shells','kind':'aggregation','parameters':{
+            'group_by':['id'],'measures':[{'id':'m','operation':'sum','column':'weight','label':'Weight'}],
+            'filters':[predicate]}}],'chart_scope':{'preference':'disabled'}}
+        status, report = self.chat({'intent':'SIMPLE','analysis_plan':plan},
+                                   data={'dataset_id':'shells.xlsx','authorized_analysis':plan})
+        self.assertEqual(status, 200, report)
+        self.assertEqual(report['analysis_status'], 'complete', report)
+        self.assertEqual(report['results']['data'], [{'id':'s1','Weight':7}])
+        saved, = self.request('GET','/projects/first/analyses')[1]
+        self.assertEqual(saved['result']['data'], [{'id':'s1','Weight':7}])
+        self.assertEqual(saved['analysisPackage']['tables'][0]['parameters']['filters'], [predicate])
+
+    def test_workbook_arithmetic_rejects_literal_na_and_accepts_numeric_blanks(self):
+        for name, rows in (
+            ('operands.xlsx', [('a',7), ('b','NA'), ('c',None)]),
+            ('numeric.xlsx', [('a',7), ('c',None)]),
+        ):
+            path = self.shared/name
+            book = Workbook()
+            book.active.append(['specimen','operand'])
+            for row in rows:
+                book.active.append(row)
+            book.save(path)
+            book.close()
+            book = load_workbook(path, read_only=True)
+            try:
+                self.assertEqual([(cell.value,cell.data_type) for _, cell in book.active.iter_rows(min_row=2)],
+                                 [(value,'s' if isinstance(value,str) else 'n') for _, value in rows])
+            finally:
+                book.close()
+        MetadataService.scan_and_profile_catalog()
+
+        measure = {'id':'m','operation':'sum','column':'operand','label':'Total'}
+        request = {'dataset_id':'operands.xlsx','plan':{'aggregation':{'measures':[measure]}}}
+        status, error = self.request('POST','/analysis/execute-plan',request)
+        self.assertEqual(status, 400, error)
+        self.assertIn('Arithmetic requires numeric values', error['detail'])
+
+        plan = {'source':{'tables':['operands.xlsx']},'outputs':[{'id':'by_specimen','kind':'aggregation',
+            'parameters':{'group_by':['specimen'],'measures':[measure]}}],'chart_scope':{'preference':'required'}}
+        status, denied = self.chat({'intent':'SIMPLE','analysis_plan':plan},data={'dataset_id':'operands.xlsx'})
+        self.assertEqual(status, 200, denied)
+        self.assertNotEqual(denied['analysis_status'], 'complete')
+        self.assertIn('Arithmetic requires numeric values', denied['content'])
+        self.assertFalse(denied.get('results'))
+        self.assertFalse(denied['analysis_package']['charts'])
+        self.assertEqual(self.request('GET','/projects/first/analyses')[1], [])
+
+        request['dataset_id'] = 'numeric.xlsx'
+        status, result = self.request('POST','/analysis/execute-plan',request)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result['data'], [{'Total':7}])
 
     def test_explicit_text_filter_keeps_literal_spellings_after_reopening(self):
         path = self.root/'instrument.sqlite'

@@ -152,7 +152,10 @@ class DatasetManager:
         elif ext in {"xlsx", "json"}:
             from app.analysis.joined_aggregation import preserve_source_series
             if ext == "xlsx":
-                df = pd.read_excel(filepath, nrows=nrows, dtype=object)
+                # The workbook reader supplies typed cell values and an empty
+                # marker for blanks. Text cells must bypass pandas' NA tokens.
+                df = pd.read_excel(filepath, nrows=nrows, dtype=object,
+                                   keep_default_na=False, na_values=[""])
             else:
                 import json
                 from app.analysis.checked_numeric import parse_source_real

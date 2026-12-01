@@ -59,10 +59,13 @@ class MetadataService:
     @staticmethod
     def _get_file_info(filepath: str) -> Dict[str, Any]:
         stat = os.stat(filepath)
-        return {
+        info = {
             "size_bytes": stat.st_size,
             "mtime": stat.st_mtime
         }
+        if os.path.splitext(filepath)[1].lower() == ".xlsx":
+            info["xlsx_cell_policy"] = 1
+        return info
 
     @staticmethod
     def generate_profile(filepath: str, dataset_id: str) -> Dict[str, Any]:
@@ -318,13 +321,18 @@ class MetadataService:
                         cached = json.load(f)
                     cached_file_info = cached.get("file_info", {})
                     
-                    if (cached_file_info.get("size_bytes") == current_file_info["size_bytes"] and
-                        cached_file_info.get("mtime") == current_file_info["mtime"]):
+                    same_file = (cached_file_info.get("size_bytes") == current_file_info["size_bytes"] and
+                                 cached_file_info.get("mtime") == current_file_info["mtime"])
+                    xlsx_policy = current_file_info.get("xlsx_cell_policy")
+                    same_policy = xlsx_policy is None or cached_file_info.get("xlsx_cell_policy") == xlsx_policy
+                    if same_file and same_policy:
                         skipped_unchanged.append(dataset_id)
                         continue
                     else:
                         logger.info(f"Dataset '{dataset_id}' changed. Re-profiling...")
                         profile = MetadataService.generate_profile(filepath, dataset_id)
+                        if same_file and "documented_semantics" in cached:
+                            profile["documented_semantics"] = cached["documented_semantics"]
                         with open(profile_path, "w", encoding="utf-8") as f:
                             json.dump(profile, f, indent=4)
                         re_profiled.append(dataset_id)
