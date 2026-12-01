@@ -19,6 +19,16 @@ class MetricMismatch(ContractError):
     """A type-correct draft conflicts with one independently bound metric."""
 
 
+_AGGREGATE_LABELS = {
+    'sum': 'Sum of',
+    'mean': 'Mean of',
+    'min': 'Minimum of',
+    'max': 'Maximum of',
+    'count': 'Count of',
+    'count_distinct': 'Distinct count of',
+}
+
+
 def _text(value):
     return ' '.join(value.casefold().strip().split())
 
@@ -168,6 +178,11 @@ class MetricReview:
     def semantic(self, plan, definition):
         """Validator B compares independent authority with the proposed calculation."""
         table, measure = definition['table'], definition['measure']
+        label = measure.get('label')
+        if label is None:
+            operation_label = _AGGREGATE_LABELS.get(measure['operation'])
+            if operation_label and measure['column'].strip():
+                label = f'{operation_label} {measure["column"]}'
         expected_unit = (None if measure['operation'] in ('count','count_distinct')
                          else documented_unit(self.tables, table, measure['column']))
         evidence = {}
@@ -196,7 +211,7 @@ class MetricReview:
                 'authority':'documented_metric' if definition.get('id') else 'explicit_user_column',
                 'binding':'confirmed_choice' if self.confirmed else 'typed_reply' if self.reply else 'question',
                 'metric_id':definition.get('id'), 'definition':definition.get('definition'),
-                'label':measure.get('label'), 'label_metric_id':definition.get('id') or definition.get('label_metric_id'),
+                'label':label, 'label_metric_id':definition.get('id') or definition.get('label_metric_id'),
                 'source_table':table, 'column':measure['column'], 'operation':measure['operation'],
                 'unit':expected_unit, 'required_filters':definition.get('required_filters', []),
                 'required_grouping':grouping,
@@ -206,17 +221,15 @@ class MetricReview:
 
     @staticmethod
     def bind_labels(plan, evidence):
-        """The approved definition owns display labels through the entire result."""
+        """Bind each output's label from its independently approved measure."""
         from app.analysis.operations import validate
 
         bound = deepcopy(plan)
         for index, out in enumerate(bound['outputs']):
             label = evidence[out['id']]['label']
-            if label is None:
-                continue
             path = f'$.analysis_plan.outputs[{index}].parameters'
-            if not label.strip():
-                raise ContractError(path, 'The approved metric needs a nonblank documented label.')
+            if not label or not label.strip():
+                raise ContractError(path, 'Cannot establish a faithful label for this output.')
             out['parameters']['measures'][0]['label'] = label
             out['parameters'] = validate(out['kind'], out['parameters'], path)
         return bound
@@ -364,9 +377,9 @@ def verify_execution(source, parameters, origins, evidence, result=None):
     resolve = origins.get if origins is not None else lambda column: (source['tables'][0], column)
     if (resolve(measure['column']) != (evidence['source_table'], evidence['column'])
             or measure['operation'] != evidence['operation']
-            or (label is not None and (measure['label'] != label or label in parameters.get('group_by', [])))
+            or measure['label'] != label or label in parameters.get('group_by', [])
             or measure.get('unit') != evidence['unit']
             or _scope(source, parameters, resolve) != evidence['scope']
-            or (result is not None and (measure['label'] not in result['columns']
-                or result.get('units', {}).get(measure['label']) != evidence['unit']))):
+            or (result is not None and (label not in result['columns']
+                or result.get('units', {}).get(label) != evidence['unit']))):
         raise ValueError('Bound metric values or scope differ from the approved definition.')

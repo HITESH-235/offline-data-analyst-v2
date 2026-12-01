@@ -258,7 +258,7 @@ class DocumentedMetricsTest(DatasetContextRoutes):
         raw = self.upload('first',self.work_path)
         _, result = self.send_metric('sum revenue',self.draft('revenue',raw['id']+'::cells'),upload=raw)
         self.assertEqual(result['analysis_status'],'complete',result)
-        self.assertEqual(result['results']['data'],[{'Profit':120}])
+        self.assertEqual(result['results']['data'],[{'Sum of revenue':120}])
         self.assertEqual(result['results']['documented_metric']['authority'],'explicit_user_column')
         self.assertIsNone(result['results']['documented_metric']['unit'])
 

@@ -85,6 +85,80 @@ class MetricReviewCorrections(DatasetContextRoutes):
         self.assertEqual([attempt['accepted'] for attempt in result['planner_diagnostics']],[False,True])
         self.assertEqual(result['analysis_plan']['presentation'],draft['presentation'])
 
+    def test_explicit_gross_sum_reopens_without_a_model_supplied_business_label(self):
+        path = self.context_path('first',self.uploaded)
+        document = self.request('GET',path)[1]['document']
+        del document['metrics']['gross_revenue']
+        revision = self.replace('first',self.uploaded,document)
+
+        result = self.send('sum gross',self.draft('gross','Operating profit'))
+        self.assertEqual(result['analysis_status'],'complete',result)
+        self.assertIn('Sum of gross: 190 USD',result['content'])
+        reopened, = self.request('GET','/projects/first/analyses')[1]
+        self.assertEqual(reopened['result'],result['results'])
+        self.assertEqual(reopened['result']['data'],[{'Sum of gross':self.expected[1]}])
+        self.assertEqual(reopened['result']['units'],{'Sum of gross':'USD'})
+        evidence = reopened['result']['documented_metric']
+        self.assertEqual((evidence['source_table'],evidence['column'],evidence['operation']),
+                         (self.table,'gross','sum'))
+        self.assertEqual(evidence['label'],'Sum of gross')
+        self.assertIsNone(evidence['label_metric_id'])
+        self.assertEqual(evidence['context_revision'],revision)
+        self.assertEqual(reopened['datasetContext']['datasets'][self.uploaded['id']],revision)
+        self.assertNotIn('Operating profit',json.dumps(reopened))
+
+    def test_explicit_mean_binds_every_output_and_the_reopened_chart(self):
+        path = self.root/'cargo.sqlite'
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript("""
+                CREATE TABLE loads(compartment TEXT, payload_kg INTEGER, "Mean of payload_kg" TEXT);
+                INSERT INTO loads VALUES ('Cabin',8,'Left'), ('Cabin',16,'Right'), ('Hold',30,'Center');
+            """)
+            total, = db.execute('SELECT AVG(payload_kg) FROM loads').fetchone()
+            grouped = db.execute('SELECT compartment, AVG(payload_kg) FROM loads GROUP BY compartment').fetchall()
+        upload = self.upload('first',path)
+        table, = upload['tables']
+        self.replace('first',upload,{'version':1,'tables':{'loads':{'columns':{
+            'payload_kg':{'unit':self.claim('kg')}}}}})
+
+        draft = self.draft('payload_kg','Operating profit')
+        plan = draft['analysis_plan']
+        plan['source'] = {'tables':[table]}
+        plan['outputs'][0]['parameters']['measures'][0]['operation'] = 'mean'
+        breakdown = deepcopy(plan['outputs'][0])
+        breakdown['id'] = 'by_compartment'
+        breakdown['parameters']['group_by'] = ['compartment']
+        breakdown['parameters']['measures'][0]['label'] = 'Incorrect heading'
+        plan['outputs'].append(breakdown)
+        plan['chart_scope'] = {'preference':'required'}
+
+        result = self.send('mean payload_kg',draft,database_id=upload['id'],authorized_analysis=plan)
+        self.assertEqual(result['analysis_status'],'complete',result)
+        saved, = self.request('GET','/projects/first/analyses')[1]
+        package = saved['analysisPackage']
+        self.assertEqual(package,result['analysis_package'])
+        overall, by_compartment = package['tables']
+        label = 'Mean of payload_kg'
+        self.assertEqual(overall['result']['data'],[{label:total}])
+        self.assertEqual(sorted(tuple(row.values()) for row in by_compartment['result']['data']),grouped)
+        for item in (overall,by_compartment):
+            self.assertEqual(item['result']['units'],{label:'kg'})
+            self.assertEqual(item['result']['documented_metric']['label'],label)
+        chart, = package['charts']
+        self.assertEqual(chart['table_id'],by_compartment['id'])
+        self.assertEqual((chart['specification']['x'],chart['specification']['y']),('compartment',label))
+        self.assertNotIn('Incorrect heading',json.dumps(saved))
+
+        collision = deepcopy(draft)
+        collision['analysis_plan']['outputs'] = [deepcopy(breakdown)]
+        collision['analysis_plan']['outputs'][0]['parameters']['group_by'] = [label]
+        with patch('app.services.planned_analysis.execute') as execute:
+            denied = self.send('mean payload_kg',collision,database_id=upload['id'])
+            execute.assert_not_called()
+        self.assertEqual(denied['analysis_status'],'incomplete')
+        self.assertFalse(denied.get('results'))
+        self.assertEqual([item['id'] for item in self.request('GET','/projects/first/analyses')[1]],[saved['id']])
+
     def test_ranking_and_explicit_presentation_survive(self):
         draft = self.draft()
         plan = draft['analysis_plan']
