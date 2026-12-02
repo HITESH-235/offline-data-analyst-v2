@@ -1,0 +1,182 @@
+{
+  "request_id": "e489a7a3-b446-4031-a342-ee2f19a328e2",
+  "started_at": "2026-12-02T14:13:57.184466+00:00",
+  "budget_seconds": 600.0,
+  "stages": [
+    {
+      "stage": "classifying",
+      "elapsed_ms": 32,
+      "timestamp": "2026-12-02T14:13:57.216544+00:00"
+    },
+    {
+      "stage": "planning",
+      "elapsed_ms": 43,
+      "timestamp": "2026-12-02T14:13:57.227909+00:00"
+    },
+    {
+      "stage": "validating",
+      "elapsed_ms": 152017,
+      "timestamp": "2026-12-02T14:16:29.202321+00:00"
+    },
+    {
+      "stage": "preparing_answer",
+      "elapsed_ms": 152031,
+      "timestamp": "2026-12-02T14:16:29.216265+00:00"
+    },
+    {
+      "stage": "publishing",
+      "elapsed_ms": 152033,
+      "timestamp": "2026-12-02T14:16:29.217903+00:00"
+    }
+  ],
+  "model_calls": [
+    {
+      "number": 1,
+      "started_ms": 213,
+      "purpose": "planning",
+      "prompt_sections_characters": {
+        "system_contract": 1872,
+        "dataset_schema": 0,
+        "history": 0,
+        "catalog": 2301,
+        "question": 43,
+        "observed_categories": 0,
+        "repair_addition": 0,
+        "user_prompt_total": 3387
+      },
+      "provider": "ollama",
+      "model": "qwen2.5-coder:7b",
+      "input_characters": 5259,
+      "usage": {
+        "input_tokens": 1430,
+        "output_tokens": 556,
+        "total_tokens": 1986,
+        "cached_input_tokens": 0,
+        "reasoning_tokens": null,
+        "source": "provider"
+      },
+      "ended_ms": 151930,
+      "duration_ms": 151717
+    }
+  ],
+  "model_call_count": 1,
+  "planner_diagnostics": [
+    {
+      "attempt": 1,
+      "accepted": true,
+      "output": {
+        "intent": "SIMPLE",
+        "analysis_plan": {
+          "source": {
+            "tables": [
+              "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::receipts",
+              "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::settlements",
+              "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::territories"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::receipts",
+                "from_column": "settlement_id",
+                "to_table": "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::settlements",
+                "from_column": "territory_id",
+                "to_table": "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::territories",
+                "to_column": "territory_id"
+              }
+            ]
+          },
+          "outputs": [
+            {
+              "id": "yield_by_sector",
+              "kind": "aggregation",
+              "parameters": {
+                "measures": [
+                  {
+                    "id": "value",
+                    "column": "amount_eur",
+                    "operation": "sum",
+                    "label": "Yield"
+                  }
+                ],
+                "group_by": [
+                  "territories.sector"
+                ],
+                "filters": [
+                  {
+                    "column": "record_state",
+                    "operator": "==",
+                    "value": "cleared",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": "settlement_year",
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ]
+              }
+            }
+          ],
+          "chart_scope": {
+            "preference": "required"
+          },
+          "presentation": {
+            "table_requested": true
+          }
+        },
+        "changed_fields": []
+      }
+    }
+  ],
+  "planner_prompt_budgets": [
+    {
+      "input_tokens": 1430,
+      "effective_input_limit": 2048,
+      "runtime_context_length": null,
+      "model": "qwen2.5-coder:7b",
+      "fits": true
+    }
+  ],
+  "token_usage": {
+    "calls": 1,
+    "input_tokens": {
+      "reported_sum": 1430,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "output_tokens": {
+      "reported_sum": 556,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "total_tokens": {
+      "reported_sum": 1986,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "cached_input_tokens": {
+      "reported_sum": 0,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "reasoning_tokens": {
+      "reported_sum": null,
+      "reported_calls": 0,
+      "unknown_calls": 1
+    }
+  },
+  "phases": [
+    {
+      "phase": "planning",
+      "started_ms": 43,
+      "duration_ms": 151961.295
+    }
+  ],
+  "published_ms": 152067,
+  "status": "clarification",
+  "elapsed_ms": 152135
+}

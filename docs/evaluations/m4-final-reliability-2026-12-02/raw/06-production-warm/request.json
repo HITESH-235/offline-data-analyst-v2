@@ -1,0 +1,8 @@
+{
+  "schema": "production",
+  "question": "Show yield by region for 2025 with a chart.",
+  "model": "qwen2.5-coder:7b",
+  "requested_residency": "warm",
+  "observed_residency": "warm",
+  "request_deadline_seconds": 600
+}

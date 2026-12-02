@@ -1,0 +1,2 @@
+NAME                ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL              
+qwen2.5-coder:7b    dae161e27b0e    5.1 GB    100% CPU     4096       llamacpp    4 minutes from now    

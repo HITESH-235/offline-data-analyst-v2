@@ -1,0 +1,189 @@
+{
+  "request_id": "f74248e4-6598-48fa-9a41-1898e15a1302",
+  "started_at": "2026-12-02T14:25:06.398014+00:00",
+  "budget_seconds": 600.0,
+  "stages": [
+    {
+      "stage": "classifying",
+      "elapsed_ms": 11,
+      "timestamp": "2026-12-02T14:25:06.409108+00:00"
+    },
+    {
+      "stage": "planning",
+      "elapsed_ms": 14,
+      "timestamp": "2026-12-02T14:25:06.411816+00:00"
+    },
+    {
+      "stage": "validating",
+      "elapsed_ms": 135869,
+      "timestamp": "2026-12-02T14:27:22.268441+00:00"
+    },
+    {
+      "stage": "preparing_answer",
+      "elapsed_ms": 135877,
+      "timestamp": "2026-12-02T14:27:22.276231+00:00"
+    },
+    {
+      "stage": "publishing",
+      "elapsed_ms": 135887,
+      "timestamp": "2026-12-02T14:27:22.286517+00:00"
+    }
+  ],
+  "model_calls": [
+    {
+      "number": 1,
+      "started_ms": 23,
+      "purpose": "planning",
+      "prompt_sections_characters": {
+        "system_contract": 1872,
+        "dataset_schema": 0,
+        "history": 0,
+        "catalog": 2092,
+        "question": 43,
+        "observed_categories": 0,
+        "repair_addition": 0,
+        "user_prompt_total": 3248
+      },
+      "provider": "ollama",
+      "model": "qwen2.5-coder:7b",
+      "input_characters": 5120,
+      "usage": {
+        "input_tokens": 1378,
+        "output_tokens": 628,
+        "total_tokens": 2006,
+        "cached_input_tokens": 0,
+        "reasoning_tokens": null,
+        "source": "provider"
+      },
+      "ended_ms": 135838,
+      "duration_ms": 135815
+    }
+  ],
+  "model_call_count": 1,
+  "planner_diagnostics": [
+    {
+      "attempt": 1,
+      "accepted": true,
+      "output": {
+        "intent": "SIMPLE",
+        "analysis_plan": {
+          "source": {
+            "tables": [
+              "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::readings",
+              "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs",
+              "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::regions"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::readings",
+                "from_column": "run_code",
+                "to_table": "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs",
+                "to_column": "run_code"
+              },
+              {
+                "from_table": "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs",
+                "from_column": "region_code",
+                "to_table": "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::regions",
+                "to_column": "region_code"
+              }
+            ]
+          },
+          "outputs": [
+            {
+              "id": "yield_by_region",
+              "kind": "aggregation",
+              "parameters": {
+                "measures": [
+                  {
+                    "id": "value",
+                    "column": "mass_kg",
+                    "operation": "sum",
+                    "label": "Usable yield"
+                  }
+                ],
+                "group_by": [
+                  "region_name"
+                ],
+                "filters": [
+                  {
+                    "column": "run_finalized",
+                    "operator": "==",
+                    "value": 1,
+                    "value_type": "number"
+                  },
+                  {
+                    "column": "classification",
+                    "operator": "==",
+                    "value": "commercial",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": "reading_year",
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ]
+              }
+            }
+          ],
+          "chart_scope": {
+            "preference": "required"
+          },
+          "presentation": {
+            "table_in_chat": true,
+            "table_requested": true
+          }
+        },
+        "changed_fields": []
+      }
+    }
+  ],
+  "planner_prompt_budgets": [
+    {
+      "input_tokens": 1378,
+      "effective_input_limit": 2048,
+      "runtime_context_length": null,
+      "model": "qwen2.5-coder:7b",
+      "fits": true
+    }
+  ],
+  "token_usage": {
+    "calls": 1,
+    "input_tokens": {
+      "reported_sum": 1378,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "output_tokens": {
+      "reported_sum": 628,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "total_tokens": {
+      "reported_sum": 2006,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "cached_input_tokens": {
+      "reported_sum": 0,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "reasoning_tokens": {
+      "reported_sum": null,
+      "reported_calls": 0,
+      "unknown_calls": 1
+    }
+  },
+  "phases": [
+    {
+      "phase": "planning",
+      "started_ms": 14,
+      "duration_ms": 135837.787
+    }
+  ],
+  "published_ms": 135923,
+  "status": "clarification",
+  "elapsed_ms": 136002
+}

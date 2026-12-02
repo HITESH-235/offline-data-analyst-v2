@@ -1,0 +1,70 @@
+{"stage": "classifying", "elapsed_ms": 8, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472"}
+{"stage": "planning", "elapsed_ms": 11, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472"}
+{"stage": "planning", "elapsed_ms": 2027, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 4044, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 6057, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 8068, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 10081, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 12094, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 14108, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 16120, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 18133, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 20144, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 22160, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 24188, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 26200, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 28212, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 30224, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 32236, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 34247, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 36259, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 38272, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 40292, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 42305, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 44319, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 46332, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 48346, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 50361, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 52372, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 54385, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 56396, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 58405, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 60414, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 62424, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 64439, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 66451, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 68464, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 70479, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 72491, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 74507, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 76531, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 78543, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 80554, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 82565, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 84576, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 86604, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 88619, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 90633, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 92646, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 94656, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 96669, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 98681, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 100693, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 102705, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 104721, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 106739, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 108760, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 110777, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 112796, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 114814, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 116827, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 118842, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 120856, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 122869, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 124883, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 126896, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 128910, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "heartbeat": true}
+{"stage": "validating", "elapsed_ms": 130409, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472"}
+{"stage": "preparing_answer", "elapsed_ms": 130414, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472"}
+{"stage": "publishing", "elapsed_ms": 130422, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472"}
+{"stage": "clarification", "elapsed_ms": 130534, "request_id": "ab83cff7-092f-43a1-bb0f-e82c9de27472", "result": {"id": "e8c83cba-7ecd-4053-be29-a26b0fb74508", "question": "Show yield by sector for 2025 with a chart.", "role": "assistant", "content": "Please confirm the proposed source and calculation scope before I run it.\n\n~~~json\n{\n  \"source\": {\n    \"tables\": [\n      \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts\",\n      \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n      \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories\"\n    ],\n    \"join_keys\": [\n      {\n        \"from_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts\",\n        \"from_column\": \"settlement_id\",\n        \"to_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n        \"to_column\": \"settlement_id\"\n      },\n      {\n        \"from_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n        \"from_column\": \"territory_id\",\n        \"to_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories\",\n        \"to_column\": \"territory_id\"\n      }\n    ]\n  },\n  \"chart_scope\": {\n    \"preference\": \"required\",\n    \"top_n\": 10\n  },\n  \"presentation\": {\n    \"table_in_chat\": true,\n    \"table_requested\": true\n  },\n  \"outputs\": {\n    \"yield_by_sector\": {\n      \"kind\": \"aggregation\",\n      \"parameters\": {\n        \"measures\": [\n          {\n            \"id\": \"value\",\n            \"column\": \"amount_eur\",\n            \"operation\": \"sum\",\n            \"label\": \"Cleared yield\"\n          }\n        ],\n        \"group_by\": [\n          \"sector\"\n        ],\n        \"filters\": [\n          {\n            \"column\": \"record_state\",\n            \"operator\": \"==\",\n            \"value\": \"cleared\",\n            \"value_type\": \"string\"\n          },\n          {\n            \"column\": \"settlement_year\",\n            \"operator\": \"==\",\n            \"value\": 2025,\n            \"value_type\": \"number\"\n          }\n        ],\n        \"derived_measures\": [],\n        \"fill_missing\": {},\n        \"ascending\": true\n      },\n      \"source\": {\n        \"tables\": [\n          \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts\",\n          \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n          \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories\"\n        ],\n        \"join_keys\": [\n          {\n            \"from_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts\",\n            \"from_column\": \"settlement_id\",\n            \"to_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n            \"to_column\": \"settlement_id\"\n          },\n          {\n            \"from_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n            \"from_column\": \"territory_id\",\n            \"to_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories\",\n            \"to_column\": \"territory_id\"\n          }\n        ]\n      }\n    }\n  }\n}\n~~~", "type": "text", "intent": "SIMPLE", "request_stage": "clarification", "elapsed_ms": 130414, "clarification_required": true, "analysis_status": "clarification", "planner_diagnostics": [{"attempt": 1, "accepted": true, "output": {"intent": "SIMPLE", "analysis_plan": {"source": {"tables": ["upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts", "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements", "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories"], "join_keys": [{"from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts", "from_column": "settlement_id", "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements", "to_column": "settlement_id"}, {"from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements", "from_column": "territory_id", "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories", "to_column": "territory_id"}]}, "outputs": [{"id": "yield_by_sector", "kind": "aggregation", "parameters": {"measures": [{"id": "value", "column": "amount_eur", "operation": "sum", "label": "Cleared yield"}], "group_by": ["sector"], "filters": [{"column": "record_state", "operator": "==", "value": "cleared", "value_type": "string"}, {"column": "settlement_year", "operator": "==", "value": 2025, "value_type": "number"}]}}], "chart_scope": {"preference": "required"}, "presentation": {"table_in_chat": true, "table_requested": true}}, "changed_fields": []}}], "clarification": {"id": "e8c83cba-7ecd-4053-be29-a26b0fb74508", "project_id": "5275bfaf-f003-48b3-b5a1-9f9c2b687333", "database_id": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite", "options": [{"id": "run_report", "label": "Confirm and run report"}]}}}

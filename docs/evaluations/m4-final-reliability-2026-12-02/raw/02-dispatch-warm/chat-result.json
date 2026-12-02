@@ -1,0 +1,96 @@
+{
+  "id": "e8c83cba-7ecd-4053-be29-a26b0fb74508",
+  "question": "Show yield by sector for 2025 with a chart.",
+  "role": "assistant",
+  "content": "Please confirm the proposed source and calculation scope before I run it.\n\n~~~json\n{\n  \"source\": {\n    \"tables\": [\n      \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts\",\n      \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n      \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories\"\n    ],\n    \"join_keys\": [\n      {\n        \"from_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts\",\n        \"from_column\": \"settlement_id\",\n        \"to_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n        \"to_column\": \"settlement_id\"\n      },\n      {\n        \"from_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n        \"from_column\": \"territory_id\",\n        \"to_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories\",\n        \"to_column\": \"territory_id\"\n      }\n    ]\n  },\n  \"chart_scope\": {\n    \"preference\": \"required\",\n    \"top_n\": 10\n  },\n  \"presentation\": {\n    \"table_in_chat\": true,\n    \"table_requested\": true\n  },\n  \"outputs\": {\n    \"yield_by_sector\": {\n      \"kind\": \"aggregation\",\n      \"parameters\": {\n        \"measures\": [\n          {\n            \"id\": \"value\",\n            \"column\": \"amount_eur\",\n            \"operation\": \"sum\",\n            \"label\": \"Cleared yield\"\n          }\n        ],\n        \"group_by\": [\n          \"sector\"\n        ],\n        \"filters\": [\n          {\n            \"column\": \"record_state\",\n            \"operator\": \"==\",\n            \"value\": \"cleared\",\n            \"value_type\": \"string\"\n          },\n          {\n            \"column\": \"settlement_year\",\n            \"operator\": \"==\",\n            \"value\": 2025,\n            \"value_type\": \"number\"\n          }\n        ],\n        \"derived_measures\": [],\n        \"fill_missing\": {},\n        \"ascending\": true\n      },\n      \"source\": {\n        \"tables\": [\n          \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts\",\n          \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n          \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories\"\n        ],\n        \"join_keys\": [\n          {\n            \"from_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts\",\n            \"from_column\": \"settlement_id\",\n            \"to_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n            \"to_column\": \"settlement_id\"\n          },\n          {\n            \"from_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements\",\n            \"from_column\": \"territory_id\",\n            \"to_table\": \"upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories\",\n            \"to_column\": \"territory_id\"\n          }\n        ]\n      }\n    }\n  }\n}\n~~~",
+  "type": "text",
+  "intent": "SIMPLE",
+  "request_stage": "clarification",
+  "elapsed_ms": 130414,
+  "clarification_required": true,
+  "analysis_status": "clarification",
+  "planner_diagnostics": [
+    {
+      "attempt": 1,
+      "accepted": true,
+      "output": {
+        "intent": "SIMPLE",
+        "analysis_plan": {
+          "source": {
+            "tables": [
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                "from_column": "settlement_id",
+                "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                "from_column": "territory_id",
+                "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+                "to_column": "territory_id"
+              }
+            ]
+          },
+          "outputs": [
+            {
+              "id": "yield_by_sector",
+              "kind": "aggregation",
+              "parameters": {
+                "measures": [
+                  {
+                    "id": "value",
+                    "column": "amount_eur",
+                    "operation": "sum",
+                    "label": "Cleared yield"
+                  }
+                ],
+                "group_by": [
+                  "sector"
+                ],
+                "filters": [
+                  {
+                    "column": "record_state",
+                    "operator": "==",
+                    "value": "cleared",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": "settlement_year",
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ]
+              }
+            }
+          ],
+          "chart_scope": {
+            "preference": "required"
+          },
+          "presentation": {
+            "table_in_chat": true,
+            "table_requested": true
+          }
+        },
+        "changed_fields": []
+      }
+    }
+  ],
+  "clarification": {
+    "id": "e8c83cba-7ecd-4053-be29-a26b0fb74508",
+    "project_id": "5275bfaf-f003-48b3-b5a1-9f9c2b687333",
+    "database_id": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite",
+    "options": [
+      {
+        "id": "run_report",
+        "label": "Confirm and run report"
+      }
+    ]
+  }
+}
