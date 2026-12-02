@@ -1,0 +1,119 @@
+{
+  "id": "02c1cdb6-0b50-4c77-ac0a-5dfe77057d9a",
+  "question": "Show yield by sector for 2025 with a chart.",
+  "role": "assistant",
+  "content": "**Analysis incomplete**\n\n**What is missing**\n\n- $.analysis\\_plan.chart\\_scope.top\\_n: a chart ranking needs 5, 10 or 20\n\nNo calculation ran because the plan failed validation.",
+  "type": "text",
+  "intent": "SIMPLE",
+  "request_stage": "incomplete",
+  "elapsed_ms": 126703,
+  "request_incomplete": true,
+  "validation_error": "$.analysis_plan.chart_scope.top_n: a chart ranking needs 5, 10 or 20",
+  "analysis_package": {
+    "version": 1,
+    "id": "02c1cdb6-0b50-4c77-ac0a-5dfe77057d9a",
+    "project_id": "243fbce9-1888-44fb-b5d5-4c5be613e8cb",
+    "question": "Show yield by sector for 2025 with a chart.",
+    "status": "incomplete",
+    "requirements": null,
+    "request_requirements": null,
+    "completion_checks": [],
+    "incomplete_reasons": [
+      "$.analysis_plan.chart_scope.top_n: a chart ranking needs 5, 10 or 20"
+    ],
+    "tables": [],
+    "charts": [],
+    "facts": [],
+    "interpretation": [],
+    "provenance": {
+      "steps": []
+    },
+    "chart_scope": {},
+    "presentation": {
+      "has_detail": false,
+      "table_ids": [],
+      "chart_ids": [],
+      "table_requested": false,
+      "table_in_chat": false,
+      "preferred_view": "Table"
+    }
+  },
+  "analysis_status": "incomplete",
+  "planner_diagnostics": [
+    {
+      "attempt": 1,
+      "accepted": false,
+      "error": "$.analysis_plan.chart_scope.top_n: a chart ranking needs 5, 10 or 20",
+      "output": {
+        "intent": "SIMPLE",
+        "analysis_plan": {
+          "source": {
+            "tables": [
+              "upload-3cf53c44-4a74-4502-bd7a-439023ce7c3d.sqlite::receipts",
+              "upload-3cf53c44-4a74-4502-bd7a-439023ce7c3d.sqlite::settlements",
+              "upload-3cf53c44-4a74-4502-bd7a-439023ce7c3d.sqlite::territories"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-3cf53c44-4a74-4502-bd7a-439023ce7c3d.sqlite::receipts",
+                "from_column": "settlement_id",
+                "to_table": "upload-3cf53c44-4a74-4502-bd7a-439023ce7c3d.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-3cf53c44-4a74-4502-bd7a-439023ce7c3d.sqlite::settlements",
+                "from_column": "territory_id",
+                "to_table": "upload-3cf53c44-4a74-4502-bd7a-439023ce7c3d.sqlite::territories",
+                "to_column": "territory_id"
+              }
+            ]
+          },
+          "outputs": [
+            {
+              "id": "yield_by_sector",
+              "kind": "aggregation",
+              "parameters": {
+                "measures": [
+                  {
+                    "id": "value",
+                    "column": "amount_eur",
+                    "operation": "sum",
+                    "label": "Cleared yield"
+                  }
+                ],
+                "group_by": [
+                  "sector"
+                ],
+                "filters": [
+                  {
+                    "column": "record_state",
+                    "operator": "==",
+                    "value": "cleared",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": "settlement_year",
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ],
+                "sort_by": "sector",
+                "ascending": true,
+                "limit": null
+              }
+            }
+          ],
+          "chart_scope": {
+            "preference": "required",
+            "top_n": null
+          },
+          "presentation": {
+            "table_requested": true,
+            "table_in_chat": true
+          }
+        }
+      }
+    }
+  ]
+}

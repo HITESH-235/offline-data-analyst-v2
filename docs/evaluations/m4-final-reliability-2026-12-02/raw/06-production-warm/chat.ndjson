@@ -1,0 +1,66 @@
+{"stage": "classifying", "elapsed_ms": 14, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239"}
+{"stage": "planning", "elapsed_ms": 17, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239"}
+{"stage": "planning", "elapsed_ms": 2029, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 4042, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 6055, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 8068, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 10080, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 12094, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 14108, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 16120, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 18132, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 20146, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 22160, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 24173, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 26185, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 28199, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 30211, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 32223, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 34237, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 36252, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 38268, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 40278, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 42296, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 44310, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 46324, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 48334, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 50346, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 52362, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 54373, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 56386, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 58402, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 60421, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 62440, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 64455, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 66471, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 68484, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 70497, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 72509, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 74522, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 76536, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 78549, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 80563, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 82576, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 84590, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 86602, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 88614, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 90627, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 92641, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 94653, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 96677, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 98703, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 100723, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 102736, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 104749, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 106762, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 108774, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 110787, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 112800, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 114813, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 116825, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 118853, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "planning", "elapsed_ms": 120880, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "heartbeat": true}
+{"stage": "validating", "elapsed_ms": 121109, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239"}
+{"stage": "preparing_answer", "elapsed_ms": 121110, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239"}
+{"stage": "publishing", "elapsed_ms": 121117, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239"}
+{"stage": "clarification", "elapsed_ms": 121228, "request_id": "47000d88-2c7a-47b5-80a7-783eb0662239", "result": {"id": "e11cfd3a-2232-47d0-b0b6-bad3ea4a7e9f", "question": "Show yield by region for 2025 with a chart.", "role": "assistant", "content": "Please confirm the proposed source and calculation scope before I run it.\n\n~~~json\n{\n  \"source\": {\n    \"tables\": [\n      \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::readings\",\n      \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs\",\n      \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::regions\"\n    ],\n    \"join_keys\": [\n      {\n        \"from_table\": \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::readings\",\n        \"from_column\": \"run_code\",\n        \"to_table\": \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs\",\n        \"to_column\": \"run_code\"\n      },\n      {\n        \"from_table\": \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs\",\n        \"from_column\": \"region_code\",\n        \"to_table\": \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::regions\",\n        \"to_column\": \"region_code\"\n      }\n    ]\n  },\n  \"chart_scope\": {\n    \"preference\": \"required\",\n    \"top_n\": 10\n  },\n  \"presentation\": {\n    \"table_in_chat\": true,\n    \"table_requested\": true\n  },\n  \"outputs\": {\n    \"yield_by_region\": {\n      \"kind\": \"aggregation\",\n      \"parameters\": {\n        \"measures\": [\n          {\n            \"id\": \"value\",\n            \"column\": \"mass_kg\",\n            \"operation\": \"sum\",\n            \"label\": \"Usable yield\"\n          }\n        ],\n        \"group_by\": [\n          \"region_name\"\n        ],\n        \"filters\": [\n          {\n            \"column\": \"reading_year\",\n            \"operator\": \"==\",\n            \"value\": 2025,\n            \"value_type\": \"number\"\n          },\n          {\n            \"column\": \"run_finalized\",\n            \"operator\": \"==\",\n            \"value\": 1,\n            \"value_type\": \"number\"\n          },\n          {\n            \"column\": \"classification\",\n            \"operator\": \"==\",\n            \"value\": \"commercial\",\n            \"value_type\": \"string\"\n          }\n        ],\n        \"derived_measures\": [],\n        \"fill_missing\": {},\n        \"sort_by\": \"region_name\",\n        \"ascending\": true,\n        \"limit\": 10\n      },\n      \"source\": {\n        \"tables\": [\n          \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::readings\",\n          \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs\",\n          \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::regions\"\n        ],\n        \"join_keys\": [\n          {\n            \"from_table\": \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::readings\",\n            \"from_column\": \"run_code\",\n            \"to_table\": \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs\",\n            \"to_column\": \"run_code\"\n          },\n          {\n            \"from_table\": \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs\",\n            \"from_column\": \"region_code\",\n            \"to_table\": \"upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::regions\",\n            \"to_column\": \"region_code\"\n          }\n        ]\n      }\n    }\n  }\n}\n~~~", "type": "text", "intent": "SIMPLE", "request_stage": "clarification", "elapsed_ms": 121111, "clarification_required": true, "analysis_status": "clarification", "planner_diagnostics": [{"attempt": 1, "accepted": true, "output": {"intent": "SIMPLE", "analysis_plan": {"source": {"tables": ["upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::readings", "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs", "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::regions"], "join_keys": [{"from_table": "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::readings", "from_column": "run_code", "to_table": "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs", "to_column": "run_code"}, {"from_table": "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs", "from_column": "region_code", "to_table": "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::regions", "to_column": "region_code"}]}, "outputs": [{"id": "yield_by_region", "kind": "aggregation", "parameters": {"measures": [{"id": "value", "column": "mass_kg", "operation": "sum", "label": "Usable yield"}], "group_by": ["region_name"], "filters": [{"column": "reading_year", "operator": "==", "value": 2025, "value_type": "number"}, {"column": "run_finalized", "operator": "==", "value": 1, "value_type": "number"}, {"column": "classification", "operator": "==", "value": "commercial", "value_type": "string"}], "sort_by": "region_name", "ascending": true, "limit": 10}}], "chart_scope": {"preference": "required", "top_n": 10}, "presentation": {"table_in_chat": true, "table_requested": true}}, "changed_fields": []}}], "clarification": {"id": "e11cfd3a-2232-47d0-b0b6-bad3ea4a7e9f", "project_id": "bdd46f67-a5d5-4788-9b78-3d2d83c3841e", "database_id": "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite", "options": [{"id": "run_report", "label": "Confirm and run report"}]}}}

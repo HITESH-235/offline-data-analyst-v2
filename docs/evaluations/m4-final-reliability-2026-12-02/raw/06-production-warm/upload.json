@@ -1,0 +1,10 @@
+{
+  "id": "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite",
+  "filename": "observations.sqlite",
+  "tables": [
+    "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::inspection_notes",
+    "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::production_runs",
+    "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::readings",
+    "upload-ec44d00e-60d6-40af-b268-4cf8dafe685d.sqlite::regions"
+  ]
+}

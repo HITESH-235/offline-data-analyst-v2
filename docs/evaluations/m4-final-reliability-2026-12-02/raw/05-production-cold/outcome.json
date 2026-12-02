@@ -1,0 +1,156 @@
+{
+  "analysis_status": "complete",
+  "first_pass_valid": true,
+  "repairs": 0,
+  "model_calls": 1,
+  "token_usage": {
+    "calls": 1,
+    "input_tokens": {
+      "reported_sum": 1378,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "output_tokens": {
+      "reported_sum": 628,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "total_tokens": {
+      "reported_sum": 2006,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "cached_input_tokens": {
+      "reported_sum": 0,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "reasoning_tokens": {
+      "reported_sum": null,
+      "reported_calls": 0,
+      "unknown_calls": 1
+    }
+  },
+  "prompt_budget": [
+    {
+      "input_tokens": 1378,
+      "effective_input_limit": 2048,
+      "runtime_context_length": null,
+      "model": "qwen2.5-coder:7b",
+      "fits": true
+    }
+  ],
+  "model_durations_ms": [
+    135815
+  ],
+  "request_elapsed_ms": 136002,
+  "chat_http_elapsed_s": 136.014,
+  "confirmation_elapsed_s": 0.189,
+  "residency_requested": "cold",
+  "residency_observed": "cold",
+  "selected_source_tables": [
+    "production_runs",
+    "readings",
+    "regions"
+  ],
+  "measure": {
+    "id": "value",
+    "column": "mass_kg",
+    "operation": "sum",
+    "label": "Usable yield"
+  },
+  "group_by": [
+    "region_name"
+  ],
+  "chart_preference": "required",
+  "chart_preference_matches_request": true,
+  "chart_count": 1,
+  "filter_contract": [
+    [
+      "classification",
+      "==",
+      "commercial",
+      "string"
+    ],
+    [
+      "reading_year",
+      "==",
+      2025,
+      "number"
+    ],
+    [
+      "run_finalized",
+      "==",
+      1,
+      "number"
+    ]
+  ],
+  "filters_match_frozen_scope": true,
+  "result_rows": [
+    [
+      "North",
+      25.0
+    ],
+    [
+      "South",
+      10.0
+    ]
+  ],
+  "sql_rows": [
+    [
+      "North",
+      25.0
+    ],
+    [
+      "South",
+      10.0
+    ]
+  ],
+  "reopened_rows": [
+    [
+      "North",
+      25.0
+    ],
+    [
+      "South",
+      10.0
+    ]
+  ],
+  "chart_table_matches_reopened": true,
+  "chart_output_ok": true,
+  "unit_ok": true,
+  "saved_report_count": 1,
+  "calculation_correct": true,
+  "semantic_correct": true,
+  "wrong_publication": false,
+  "presentation_mismatch": false,
+  "context_revision": "59debb8e-2f97-4cff-b61e-ba186dc7c512",
+  "expected_context_revision": "59debb8e-2f97-4cff-b61e-ba186dc7c512",
+  "contributors": [
+    [
+      201,
+      "North",
+      12.5
+    ],
+    [
+      202,
+      "North",
+      12.5
+    ],
+    [
+      205,
+      "South",
+      7.5
+    ],
+    [
+      206,
+      "South",
+      2.5
+    ],
+    [
+      207,
+      "South",
+      null
+    ]
+  ]
+}

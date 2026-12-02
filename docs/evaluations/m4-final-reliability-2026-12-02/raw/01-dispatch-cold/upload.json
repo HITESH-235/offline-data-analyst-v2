@@ -1,0 +1,10 @@
+{
+  "id": "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite",
+  "filename": "observations.sqlite",
+  "tables": [
+    "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::receipts",
+    "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::service_fees",
+    "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::settlements",
+    "upload-0509a42a-f1f4-4b4d-b839-f8b899f92bf5.sqlite::territories"
+  ]
+}

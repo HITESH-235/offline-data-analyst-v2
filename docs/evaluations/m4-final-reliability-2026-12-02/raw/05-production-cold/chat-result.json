@@ -1,0 +1,102 @@
+{
+  "id": "5cbef6a0-a22f-4a1d-b5f6-43fa231f070f",
+  "question": "Show yield by region for 2025 with a chart.",
+  "role": "assistant",
+  "content": "Please confirm the proposed source and calculation scope before I run it.\n\n~~~json\n{\n  \"source\": {\n    \"tables\": [\n      \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::readings\",\n      \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs\",\n      \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::regions\"\n    ],\n    \"join_keys\": [\n      {\n        \"from_table\": \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::readings\",\n        \"from_column\": \"run_code\",\n        \"to_table\": \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs\",\n        \"to_column\": \"run_code\"\n      },\n      {\n        \"from_table\": \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs\",\n        \"from_column\": \"region_code\",\n        \"to_table\": \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::regions\",\n        \"to_column\": \"region_code\"\n      }\n    ]\n  },\n  \"chart_scope\": {\n    \"preference\": \"required\",\n    \"top_n\": 10\n  },\n  \"presentation\": {\n    \"table_in_chat\": true,\n    \"table_requested\": true\n  },\n  \"outputs\": {\n    \"yield_by_region\": {\n      \"kind\": \"aggregation\",\n      \"parameters\": {\n        \"measures\": [\n          {\n            \"id\": \"value\",\n            \"column\": \"mass_kg\",\n            \"operation\": \"sum\",\n            \"label\": \"Usable yield\"\n          }\n        ],\n        \"group_by\": [\n          \"region_name\"\n        ],\n        \"filters\": [\n          {\n            \"column\": \"run_finalized\",\n            \"operator\": \"==\",\n            \"value\": 1,\n            \"value_type\": \"number\"\n          },\n          {\n            \"column\": \"classification\",\n            \"operator\": \"==\",\n            \"value\": \"commercial\",\n            \"value_type\": \"string\"\n          },\n          {\n            \"column\": \"reading_year\",\n            \"operator\": \"==\",\n            \"value\": 2025,\n            \"value_type\": \"number\"\n          }\n        ],\n        \"derived_measures\": [],\n        \"fill_missing\": {},\n        \"ascending\": true\n      },\n      \"source\": {\n        \"tables\": [\n          \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::readings\",\n          \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs\",\n          \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::regions\"\n        ],\n        \"join_keys\": [\n          {\n            \"from_table\": \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::readings\",\n            \"from_column\": \"run_code\",\n            \"to_table\": \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs\",\n            \"to_column\": \"run_code\"\n          },\n          {\n            \"from_table\": \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs\",\n            \"from_column\": \"region_code\",\n            \"to_table\": \"upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::regions\",\n            \"to_column\": \"region_code\"\n          }\n        ]\n      }\n    }\n  }\n}\n~~~",
+  "type": "text",
+  "intent": "SIMPLE",
+  "request_stage": "clarification",
+  "elapsed_ms": 135887,
+  "clarification_required": true,
+  "analysis_status": "clarification",
+  "planner_diagnostics": [
+    {
+      "attempt": 1,
+      "accepted": true,
+      "output": {
+        "intent": "SIMPLE",
+        "analysis_plan": {
+          "source": {
+            "tables": [
+              "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::readings",
+              "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs",
+              "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::regions"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::readings",
+                "from_column": "run_code",
+                "to_table": "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs",
+                "to_column": "run_code"
+              },
+              {
+                "from_table": "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::production_runs",
+                "from_column": "region_code",
+                "to_table": "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite::regions",
+                "to_column": "region_code"
+              }
+            ]
+          },
+          "outputs": [
+            {
+              "id": "yield_by_region",
+              "kind": "aggregation",
+              "parameters": {
+                "measures": [
+                  {
+                    "id": "value",
+                    "column": "mass_kg",
+                    "operation": "sum",
+                    "label": "Usable yield"
+                  }
+                ],
+                "group_by": [
+                  "region_name"
+                ],
+                "filters": [
+                  {
+                    "column": "run_finalized",
+                    "operator": "==",
+                    "value": 1,
+                    "value_type": "number"
+                  },
+                  {
+                    "column": "classification",
+                    "operator": "==",
+                    "value": "commercial",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": "reading_year",
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ]
+              }
+            }
+          ],
+          "chart_scope": {
+            "preference": "required"
+          },
+          "presentation": {
+            "table_in_chat": true,
+            "table_requested": true
+          }
+        },
+        "changed_fields": []
+      }
+    }
+  ],
+  "clarification": {
+    "id": "5cbef6a0-a22f-4a1d-b5f6-43fa231f070f",
+    "project_id": "c0f1b5c8-933b-4551-9d49-5ede95590197",
+    "database_id": "upload-57133a4a-c4a5-447b-b77c-501594a39bd4.sqlite",
+    "options": [
+      {
+        "id": "run_report",
+        "label": "Confirm and run report"
+      }
+    ]
+  }
+}

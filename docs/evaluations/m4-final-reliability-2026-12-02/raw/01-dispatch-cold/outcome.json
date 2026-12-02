@@ -1,0 +1,146 @@
+{
+  "analysis_status": "complete",
+  "first_pass_valid": true,
+  "repairs": 0,
+  "model_calls": 1,
+  "token_usage": {
+    "calls": 1,
+    "input_tokens": {
+      "reported_sum": 1430,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "output_tokens": {
+      "reported_sum": 556,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "total_tokens": {
+      "reported_sum": 1986,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "cached_input_tokens": {
+      "reported_sum": 0,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "reasoning_tokens": {
+      "reported_sum": null,
+      "reported_calls": 0,
+      "unknown_calls": 1
+    }
+  },
+  "prompt_budget": [
+    {
+      "input_tokens": 1430,
+      "effective_input_limit": 2048,
+      "runtime_context_length": null,
+      "model": "qwen2.5-coder:7b",
+      "fits": true
+    }
+  ],
+  "model_durations_ms": [
+    151717
+  ],
+  "request_elapsed_ms": 152135,
+  "chat_http_elapsed_s": 152.148,
+  "confirmation_elapsed_s": 0.211,
+  "residency_requested": "cold",
+  "residency_observed": "cold",
+  "selected_source_tables": [
+    "receipts",
+    "settlements",
+    "territories"
+  ],
+  "measure": {
+    "id": "value",
+    "column": "amount_eur",
+    "operation": "sum",
+    "label": "Cleared yield"
+  },
+  "group_by": [
+    "sector"
+  ],
+  "chart_preference": "required",
+  "chart_preference_matches_request": true,
+  "chart_count": 1,
+  "filter_contract": [
+    [
+      "record_state",
+      "==",
+      "cleared",
+      "string"
+    ],
+    [
+      "settlement_year",
+      "==",
+      2025,
+      "number"
+    ]
+  ],
+  "filters_match_frozen_scope": true,
+  "result_rows": [
+    [
+      "North",
+      120
+    ],
+    [
+      "South",
+      75
+    ]
+  ],
+  "sql_rows": [
+    [
+      "North",
+      120
+    ],
+    [
+      "South",
+      75
+    ]
+  ],
+  "reopened_rows": [
+    [
+      "North",
+      120
+    ],
+    [
+      "South",
+      75
+    ]
+  ],
+  "chart_table_matches_reopened": true,
+  "chart_output_ok": true,
+  "unit_ok": true,
+  "saved_report_count": 1,
+  "calculation_correct": true,
+  "semantic_correct": true,
+  "wrong_publication": false,
+  "presentation_mismatch": false,
+  "context_revision": "09ce253e-e039-4c0b-9294-91f3ea826614",
+  "expected_context_revision": "09ce253e-e039-4c0b-9294-91f3ea826614",
+  "contributors": [
+    [
+      101,
+      "North",
+      80
+    ],
+    [
+      102,
+      "North",
+      40
+    ],
+    [
+      105,
+      "South",
+      60
+    ],
+    [
+      106,
+      "South",
+      15
+    ]
+  ],
+  "filter_interpretation": "settlement_year=2025 is bound to settlements; record_state=cleared is the documented receipt-level mirror of settlements.state=cleared."
+}

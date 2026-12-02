@@ -1,0 +1,801 @@
+[
+  {
+    "id": "ed86d71f-82f5-4af8-89d1-e4c4cf98d2cf",
+    "content": "**2 of 2 result rows calculated**\n\nGrouped by sector.\n\nHighest **Cleared yield**: **North**, at **120 EUR**.\n\nThe full breakdown is available in **Open result**.\n\n| sector | Cleared yield (EUR) |\n|---|---|\n| North | 120 |\n| South | 75 |",
+    "question": "Show yield by sector for 2025 with a chart.",
+    "saved_at": "2026-12-02T14:19:17.241732Z",
+    "result": {
+      "group_populations": [
+        {
+          "groups": {
+            "sector": "North"
+          },
+          "count": 2
+        },
+        {
+          "groups": {
+            "sector": "South"
+          },
+          "count": 2
+        }
+      ],
+      "analysis_kind": "aggregation",
+      "columns": [
+        "sector",
+        "Cleared yield"
+      ],
+      "data": [
+        {
+          "sector": "North",
+          "Cleared yield": 120
+        },
+        {
+          "sector": "South",
+          "Cleared yield": 75
+        }
+      ],
+      "row_count": 2,
+      "measure_provenance": {
+        "Cleared yield": {
+          "source_column": "amount_eur",
+          "operation": "sum",
+          "role": "measure",
+          "measure_id": "value"
+        }
+      },
+      "units": {
+        "Cleared yield": "EUR"
+      },
+      "source_observation_count": 4,
+      "result_scope": {
+        "full_group_count": 2,
+        "returned_row_count": 2,
+        "limit": null,
+        "sort_by": null,
+        "ascending": true
+      },
+      "transformation_audit": {
+        "fill_missing": {},
+        "transforms": [],
+        "output_names": {
+          "amount_eur": "Cleared yield"
+        }
+      },
+      "operation_evidence": {
+        "kind": "aggregation",
+        "parameters": {
+          "measures": [
+            {
+              "id": "value",
+              "column": "amount_eur",
+              "operation": "sum",
+              "label": "Cleared yield",
+              "unit": "EUR"
+            }
+          ],
+          "group_by": [
+            "sector"
+          ],
+          "filters": [
+            {
+              "column": "record_state",
+              "operator": "==",
+              "value": "cleared",
+              "value_type": "string"
+            },
+            {
+              "column": "settlement_year",
+              "operator": "==",
+              "value": 2025,
+              "value_type": "number"
+            }
+          ],
+          "derived_measures": [],
+          "fill_missing": {},
+          "ascending": true
+        },
+        "result_sha256": "f7a14230ea64fe8bcdaa68ddf0e6c1b8e3de5203848d5649626cd0d2b1aec5cd"
+      },
+      "join_evidence": {
+        "relationships": [
+          {
+            "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+            "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+            "from_column": "settlement_id",
+            "to_column": "settlement_id"
+          },
+          {
+            "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+            "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+            "from_column": "territory_id",
+            "to_column": "territory_id"
+          }
+        ],
+        "mode": "retain",
+        "grain_table": null,
+        "sources": {
+          "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts": {
+            "eligible": 5,
+            "eligible_sha256": "1997284cc320051a15e8c24f19578303d106d43edec71e7157d2fd504c0f5019",
+            "joined": 4,
+            "joined_sha256": "ac2b6166540b8c09c45320c60063c743d5c2b317bae0674ec263d325b03432e2",
+            "unmatched": 0,
+            "unmatched_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "excluded_by_joined_filters": 1
+          }
+        },
+        "measures": {
+          "Cleared yield": {
+            "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts": {
+              "count": 4,
+              "sha256": "ac2b6166540b8c09c45320c60063c743d5c2b317bae0674ec263d325b03432e2"
+            }
+          }
+        }
+      },
+      "unit_evidence": {
+        "Cleared yield": {
+          "basis": "documentation",
+          "unit": "EUR",
+          "sources": [
+            {
+              "table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+              "column": "amount_eur",
+              "unit": "EUR"
+            }
+          ]
+        }
+      },
+      "documented_metric": {
+        "database": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite",
+        "context_revision": "f776feb4-2eab-4028-903c-d8b07285fc29",
+        "authority": "documented_metric",
+        "binding": "question",
+        "metric_id": "cleared_yield",
+        "definition": {
+          "text": "Sum of receipt amounts for cleared settlements",
+          "basis": "documented"
+        },
+        "label": "Cleared yield",
+        "label_metric_id": "cleared_yield",
+        "source_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+        "column": "amount_eur",
+        "operation": "sum",
+        "unit": "EUR",
+        "required_filters": [
+          {
+            "column": "record_state",
+            "operator": "==",
+            "value": "cleared",
+            "value_type": "string"
+          }
+        ],
+        "required_grouping": null,
+        "scope": {
+          "tables": [
+            "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+            "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+            "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories"
+          ],
+          "join_keys": [
+            {
+              "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+              "from_column": "settlement_id",
+              "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+              "to_column": "settlement_id"
+            },
+            {
+              "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+              "from_column": "territory_id",
+              "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+              "to_column": "territory_id"
+            }
+          ],
+          "population": null,
+          "filters": [
+            {
+              "column": [
+                "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                "record_state"
+              ],
+              "operator": "==",
+              "value": "cleared",
+              "value_type": "string"
+            },
+            {
+              "column": [
+                "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                "settlement_year"
+              ],
+              "operator": "==",
+              "value": 2025,
+              "value_type": "number"
+            }
+          ],
+          "group_by": [
+            [
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+              "sector"
+            ]
+          ],
+          "sort_by": null,
+          "ascending": true,
+          "limit": null
+        },
+        "chart_scope": {
+          "preference": "required"
+        },
+        "presentation": {
+          "table_in_chat": true,
+          "table_requested": true
+        }
+      },
+      "visualization_blueprint": {
+        "chart_type": "bar",
+        "x": "sector",
+        "y": "Cleared yield"
+      }
+    },
+    "artifacts": [],
+    "tables": [
+      "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+      "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+      "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories"
+    ],
+    "calculation": {
+      "steps": [
+        {
+          "tool": "aggregation",
+          "parameters": {
+            "measures": [
+              {
+                "id": "value",
+                "column": "amount_eur",
+                "operation": "sum",
+                "label": "Cleared yield",
+                "unit": "EUR"
+              }
+            ],
+            "group_by": [
+              "sector"
+            ],
+            "filters": [
+              {
+                "column": "record_state",
+                "operator": "==",
+                "value": "cleared",
+                "value_type": "string"
+              },
+              {
+                "column": "settlement_year",
+                "operator": "==",
+                "value": 2025,
+                "value_type": "number"
+              }
+            ]
+          },
+          "status": "succeeded",
+          "output_id": "yield_by_sector",
+          "tables": [
+            "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+            "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+            "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories"
+          ],
+          "join_keys": [
+            {
+              "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+              "from_column": "settlement_id",
+              "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+              "to_column": "settlement_id"
+            },
+            {
+              "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+              "from_column": "territory_id",
+              "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+              "to_column": "territory_id"
+            }
+          ],
+          "timings_ms": {
+            "source_validation": 0.229,
+            "data_loading": 14.607,
+            "calculation": 17.756,
+            "output_verification": 1.58
+          }
+        }
+      ]
+    },
+    "analysisPackage": {
+      "version": 1,
+      "id": "ed86d71f-82f5-4af8-89d1-e4c4cf98d2cf",
+      "project_id": "5275bfaf-f003-48b3-b5a1-9f9c2b687333",
+      "question": "Show yield by sector for 2025 with a chart.",
+      "status": "complete",
+      "requirements": {
+        "outputs": [
+          {
+            "id": "yield_by_sector",
+            "kind": "aggregation",
+            "parameters": {
+              "measures": [
+                {
+                  "id": "value",
+                  "column": "amount_eur",
+                  "operation": "sum",
+                  "label": "Cleared yield",
+                  "unit": "EUR"
+                }
+              ],
+              "group_by": [
+                "sector"
+              ],
+              "filters": [
+                {
+                  "column": "record_state",
+                  "operator": "==",
+                  "value": "cleared",
+                  "value_type": "string"
+                },
+                {
+                  "column": "settlement_year",
+                  "operator": "==",
+                  "value": 2025,
+                  "value_type": "number"
+                }
+              ]
+            },
+            "source_tables": [
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                "from_column": "settlement_id",
+                "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                "from_column": "territory_id",
+                "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+                "to_column": "territory_id"
+              }
+            ]
+          }
+        ],
+        "chart_scope": {
+          "preference": "required"
+        }
+      },
+      "request_requirements": null,
+      "completion_checks": [
+        {
+          "requirement_id": "yield_by_sector",
+          "status": "passed",
+          "table_ids": [
+            "yield_by_sector"
+          ]
+        }
+      ],
+      "incomplete_reasons": [],
+      "tables": [
+        {
+          "id": "yield_by_sector",
+          "label": "Cleared yield",
+          "result": {
+            "group_populations": [
+              {
+                "groups": {
+                  "sector": "North"
+                },
+                "count": 2
+              },
+              {
+                "groups": {
+                  "sector": "South"
+                },
+                "count": 2
+              }
+            ],
+            "analysis_kind": "aggregation",
+            "columns": [
+              "sector",
+              "Cleared yield"
+            ],
+            "data": [
+              {
+                "sector": "North",
+                "Cleared yield": 120
+              },
+              {
+                "sector": "South",
+                "Cleared yield": 75
+              }
+            ],
+            "row_count": 2,
+            "measure_provenance": {
+              "Cleared yield": {
+                "source_column": "amount_eur",
+                "operation": "sum",
+                "role": "measure",
+                "measure_id": "value"
+              }
+            },
+            "units": {
+              "Cleared yield": "EUR"
+            },
+            "source_observation_count": 4,
+            "result_scope": {
+              "full_group_count": 2,
+              "returned_row_count": 2,
+              "limit": null,
+              "sort_by": null,
+              "ascending": true
+            },
+            "transformation_audit": {
+              "fill_missing": {},
+              "transforms": [],
+              "output_names": {
+                "amount_eur": "Cleared yield"
+              }
+            },
+            "operation_evidence": {
+              "kind": "aggregation",
+              "parameters": {
+                "measures": [
+                  {
+                    "id": "value",
+                    "column": "amount_eur",
+                    "operation": "sum",
+                    "label": "Cleared yield",
+                    "unit": "EUR"
+                  }
+                ],
+                "group_by": [
+                  "sector"
+                ],
+                "filters": [
+                  {
+                    "column": "record_state",
+                    "operator": "==",
+                    "value": "cleared",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": "settlement_year",
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ],
+                "derived_measures": [],
+                "fill_missing": {},
+                "ascending": true
+              },
+              "result_sha256": "f7a14230ea64fe8bcdaa68ddf0e6c1b8e3de5203848d5649626cd0d2b1aec5cd"
+            },
+            "join_evidence": {
+              "relationships": [
+                {
+                  "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                  "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                  "from_column": "settlement_id",
+                  "to_column": "settlement_id"
+                },
+                {
+                  "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                  "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+                  "from_column": "territory_id",
+                  "to_column": "territory_id"
+                }
+              ],
+              "mode": "retain",
+              "grain_table": null,
+              "sources": {
+                "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts": {
+                  "eligible": 5,
+                  "eligible_sha256": "1997284cc320051a15e8c24f19578303d106d43edec71e7157d2fd504c0f5019",
+                  "joined": 4,
+                  "joined_sha256": "ac2b6166540b8c09c45320c60063c743d5c2b317bae0674ec263d325b03432e2",
+                  "unmatched": 0,
+                  "unmatched_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                  "excluded_by_joined_filters": 1
+                }
+              },
+              "measures": {
+                "Cleared yield": {
+                  "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts": {
+                    "count": 4,
+                    "sha256": "ac2b6166540b8c09c45320c60063c743d5c2b317bae0674ec263d325b03432e2"
+                  }
+                }
+              }
+            },
+            "unit_evidence": {
+              "Cleared yield": {
+                "basis": "documentation",
+                "unit": "EUR",
+                "sources": [
+                  {
+                    "table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                    "column": "amount_eur",
+                    "unit": "EUR"
+                  }
+                ]
+              }
+            },
+            "documented_metric": {
+              "database": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite",
+              "context_revision": "f776feb4-2eab-4028-903c-d8b07285fc29",
+              "authority": "documented_metric",
+              "binding": "question",
+              "metric_id": "cleared_yield",
+              "definition": {
+                "text": "Sum of receipt amounts for cleared settlements",
+                "basis": "documented"
+              },
+              "label": "Cleared yield",
+              "label_metric_id": "cleared_yield",
+              "source_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+              "column": "amount_eur",
+              "operation": "sum",
+              "unit": "EUR",
+              "required_filters": [
+                {
+                  "column": "record_state",
+                  "operator": "==",
+                  "value": "cleared",
+                  "value_type": "string"
+                }
+              ],
+              "required_grouping": null,
+              "scope": {
+                "tables": [
+                  "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                  "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                  "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories"
+                ],
+                "join_keys": [
+                  {
+                    "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                    "from_column": "settlement_id",
+                    "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                    "to_column": "settlement_id"
+                  },
+                  {
+                    "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                    "from_column": "territory_id",
+                    "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+                    "to_column": "territory_id"
+                  }
+                ],
+                "population": null,
+                "filters": [
+                  {
+                    "column": [
+                      "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                      "record_state"
+                    ],
+                    "operator": "==",
+                    "value": "cleared",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": [
+                      "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                      "settlement_year"
+                    ],
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ],
+                "group_by": [
+                  [
+                    "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+                    "sector"
+                  ]
+                ],
+                "sort_by": null,
+                "ascending": true,
+                "limit": null
+              },
+              "chart_scope": {
+                "preference": "required"
+              },
+              "presentation": {
+                "table_in_chat": true,
+                "table_requested": true
+              }
+            },
+            "visualization_blueprint": {
+              "chart_type": "bar",
+              "x": "sector",
+              "y": "Cleared yield"
+            }
+          },
+          "source": {
+            "tables": [
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                "from_column": "settlement_id",
+                "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                "from_column": "territory_id",
+                "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+                "to_column": "territory_id"
+              }
+            ]
+          },
+          "tool": "aggregation",
+          "parameters": {
+            "measures": [
+              {
+                "id": "value",
+                "column": "amount_eur",
+                "operation": "sum",
+                "label": "Cleared yield",
+                "unit": "EUR"
+              }
+            ],
+            "group_by": [
+              "sector"
+            ],
+            "filters": [
+              {
+                "column": "record_state",
+                "operator": "==",
+                "value": "cleared",
+                "value_type": "string"
+              },
+              {
+                "column": "settlement_year",
+                "operator": "==",
+                "value": 2025,
+                "value_type": "number"
+              }
+            ]
+          },
+          "step_index": 0,
+          "completion_status": "complete"
+        }
+      ],
+      "charts": [
+        {
+          "id": "chart-yield_by_sector",
+          "kind": "result",
+          "table_id": "yield_by_sector",
+          "specification": {
+            "chart_type": "bar",
+            "x": "sector",
+            "y": "Cleared yield"
+          }
+        }
+      ],
+      "facts": [
+        {
+          "table_id": "yield_by_sector",
+          "row_count": 2,
+          "units": {
+            "Cleared yield": "EUR"
+          },
+          "source_observation_count": 4,
+          "verification": null,
+          "comparison_audit": null,
+          "entity_audit": null,
+          "result_scope": {
+            "full_group_count": 2,
+            "returned_row_count": 2,
+            "limit": null,
+            "sort_by": null,
+            "ascending": true
+          },
+          "transformation_audit": {
+            "fill_missing": {},
+            "transforms": [],
+            "output_names": {
+              "amount_eur": "Cleared yield"
+            }
+          }
+        }
+      ],
+      "interpretation": [],
+      "provenance": {
+        "steps": [
+          {
+            "tool": "aggregation",
+            "parameters": {
+              "measures": [
+                {
+                  "id": "value",
+                  "column": "amount_eur",
+                  "operation": "sum",
+                  "label": "Cleared yield",
+                  "unit": "EUR"
+                }
+              ],
+              "group_by": [
+                "sector"
+              ],
+              "filters": [
+                {
+                  "column": "record_state",
+                  "operator": "==",
+                  "value": "cleared",
+                  "value_type": "string"
+                },
+                {
+                  "column": "settlement_year",
+                  "operator": "==",
+                  "value": 2025,
+                  "value_type": "number"
+                }
+              ]
+            },
+            "status": "succeeded",
+            "output_id": "yield_by_sector",
+            "tables": [
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+              "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::receipts",
+                "from_column": "settlement_id",
+                "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::settlements",
+                "from_column": "territory_id",
+                "to_table": "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite::territories",
+                "to_column": "territory_id"
+              }
+            ],
+            "timings_ms": {
+              "source_validation": 0.229,
+              "data_loading": 14.607,
+              "calculation": 17.756,
+              "output_verification": 1.58
+            }
+          }
+        ]
+      },
+      "chart_scope": {
+        "preference": "required"
+      },
+      "scope_authority": "confirmed_choice",
+      "presentation": {
+        "has_detail": true,
+        "table_ids": [
+          "yield_by_sector"
+        ],
+        "chart_ids": [
+          "chart-yield_by_sector"
+        ],
+        "table_requested": true,
+        "table_in_chat": true,
+        "preferred_view": "Table"
+      }
+    },
+    "analysisStatus": "complete",
+    "datasetContext": {
+      "version": 1,
+      "datasets": {
+        "upload-1e36b0bb-1d9a-4c0e-bd03-f60ef3cff356.sqlite": "f776feb4-2eab-4028-903c-d8b07285fc29"
+      },
+      "legacy_documentation": null
+    },
+    "verifiedSummary": false
+  }
+]

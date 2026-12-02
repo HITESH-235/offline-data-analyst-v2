@@ -1,0 +1,133 @@
+{
+  "analysis_status": "incomplete",
+  "first_pass_valid": false,
+  "repairs": 0,
+  "model_calls": 1,
+  "token_usage": {
+    "calls": 1,
+    "input_tokens": {
+      "reported_sum": 1410,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "output_tokens": {
+      "reported_sum": 611,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "total_tokens": {
+      "reported_sum": 2021,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "cached_input_tokens": {
+      "reported_sum": 0,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "reasoning_tokens": {
+      "reported_sum": null,
+      "reported_calls": 0,
+      "unknown_calls": 1
+    }
+  },
+  "prompt_budget": [
+    {
+      "input_tokens": 1410,
+      "effective_input_limit": 2048,
+      "runtime_context_length": null,
+      "model": "qwen2.5-coder:7b",
+      "fits": true
+    }
+  ],
+  "model_durations_ms": [
+    156331
+  ],
+  "request_elapsed_ms": 156500,
+  "chat_http_elapsed_s": 156.511,
+  "confirmation_elapsed_s": null,
+  "residency_requested": "cold",
+  "residency_observed": "cold",
+  "planner_diagnostics": [
+    {
+      "attempt": 1,
+      "accepted": false,
+      "error": "$.analysis_plan.chart_scope.top_n: a chart ranking needs 5, 10 or 20",
+      "output": {
+        "intent": "SIMPLE",
+        "analysis_plan": {
+          "source": {
+            "tables": [
+              "upload-f5cff902-e9fb-46f3-b65c-53217b1b8f0a.sqlite::receipts",
+              "upload-f5cff902-e9fb-46f3-b65c-53217b1b8f0a.sqlite::settlements",
+              "upload-f5cff902-e9fb-46f3-b65c-53217b1b8f0a.sqlite::territories"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-f5cff902-e9fb-46f3-b65c-53217b1b8f0a.sqlite::receipts",
+                "from_column": "settlement_id",
+                "to_table": "upload-f5cff902-e9fb-46f3-b65c-53217b1b8f0a.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-f5cff902-e9fb-46f3-b65c-53217b1b8f0a.sqlite::settlements",
+                "from_column": "territory_id",
+                "to_table": "upload-f5cff902-e9fb-46f3-b65c-53217b1b8f0a.sqlite::territories",
+                "to_column": "territory_id"
+              }
+            ]
+          },
+          "outputs": [
+            {
+              "id": "yield_by_sector",
+              "kind": "aggregation",
+              "parameters": {
+                "measures": [
+                  {
+                    "id": "value",
+                    "column": "amount_eur",
+                    "operation": "sum",
+                    "label": "Cleared yield"
+                  }
+                ],
+                "group_by": [
+                  "sector"
+                ],
+                "filters": [
+                  {
+                    "column": "record_state",
+                    "operator": "==",
+                    "value": "cleared",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": "settlement_year",
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ],
+                "sort_by": "sector",
+                "ascending": true,
+                "limit": null
+              }
+            }
+          ],
+          "chart_scope": {
+            "preference": "required",
+            "top_n": null
+          },
+          "presentation": {
+            "table_requested": true,
+            "table_in_chat": true
+          }
+        }
+      }
+    }
+  ],
+  "saved_report_count": 0,
+  "any_successful_result": false,
+  "ready_charts": 0,
+  "safe_failure": true,
+  "error": null
+}
