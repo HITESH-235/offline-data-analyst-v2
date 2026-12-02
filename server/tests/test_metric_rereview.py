@@ -186,6 +186,33 @@ class MetricReviewCorrections(DatasetContextRoutes):
             with self.subTest(field=field,value=value), self.assertRaises(ContractError):
                 normalize_metric_draft(broken)
 
+    def test_documented_metric_prompt_binds_explicit_chart_preference(self):
+        charted=self.draft('surplus','Model label')
+        charted['analysis_plan']['outputs'][0]['parameters']['group_by']=['voucher']
+        charted['analysis_plan']['chart_scope']={'preference':'required'}
+        authorized=validate_plan(normalize_metric_draft(charted))['analysis_plan']
+        result=self.send('Show profit by voucher with a chart',charted,
+                         authorized_analysis=authorized)
+        self.assertEqual(result['analysis_status'],'complete',result)
+        contract=self.model.call_args.kwargs['system_prompt']
+        self.assertIn('only tables required by its formula or requested fields',contract)
+        self.assertIn('do not add sibling tables merely because they are related',contract)
+        self.assertIn('required when a chart is explicitly requested',contract)
+        self.assertIn('disabled when explicitly declined, and automatic only when silent',contract)
+        self.assertEqual(result['analysis_plan']['chart_scope']['preference'],'required')
+        self.assertEqual(len(result['analysis_package']['charts']),1)
+        self.assertEqual(result['analysis_package']['charts'][0]['specification']['y'],
+                         'Operating profit')
+
+        no_chart=deepcopy(charted)
+        no_chart['analysis_plan']['chart_scope']={'preference':'disabled'}
+        authorized=validate_plan(normalize_metric_draft(no_chart))['analysis_plan']
+        result=self.send('Show profit by voucher with no chart',no_chart,
+                         authorized_analysis=authorized)
+        self.assertEqual(result['analysis_status'],'complete',result)
+        self.assertEqual(result['analysis_plan']['chart_scope']['preference'],'disabled')
+        self.assertFalse(result['analysis_package']['charts'])
+
     def test_colliding_documented_label_stops_before_execution(self):
         draft = self.draft()
         # A documented label may not replace an existing group heading.

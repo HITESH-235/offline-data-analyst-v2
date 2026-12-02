@@ -420,6 +420,27 @@ class M4GeneralizationTest(DatasetContextRoutes):
         self.assertEqual(saved['result']['data'],result['results']['data'])
         self.assertNotIn('Gross revenue',str(saved['analysisPackage']))
 
+    def test_extra_sibling_source_is_rejected_before_execution_or_publication(self):
+        # Replay the captured local failure: service_fees is a declared sibling
+        # source with its own amount_eur, so adding it makes the requested
+        # receipt measure ambiguous. The bounded repair must not publish it.
+        draft=self.draft(self.dispatch,self.dispatch_tables,'amount_eur','sector',
+                         self.filters_dispatch(),
+                         source_tables=('receipts','settlements','service_fees','territories'))
+        with patch('app.services.planned_analysis.execute') as execute:
+            status,rejected=self.send('Show yield by sector for 2025 with a chart.',
+                                      self.dispatch,replies=[draft,draft])
+            execute.assert_not_called()
+        self.assertEqual(status,200,rejected)
+        self.assertEqual(rejected['analysis_status'],'incomplete',rejected)
+        self.assertEqual([attempt['accepted'] for attempt in rejected['planner_diagnostics']],
+                         [False,False])
+        self.assertIn('unambiguous',rejected['planner_diagnostics'][0]['error'])
+        self.assertFalse(rejected.get('results'))
+        self.assertFalse(rejected['analysis_package'].get('tables'))
+        self.assertFalse(rejected['analysis_package'].get('charts'))
+        self.assertFalse(self.saved())
+
     def test_context_replacement_preserves_saved_evidence_and_stops_stale_choice(self):
         draft=self.draft(self.dispatch,self.dispatch_tables,'amount_eur','sector',self.filters_dispatch(),chart='disabled')
         status,pending=self.send('Show yield by sector for 2025.',self.dispatch,draft)

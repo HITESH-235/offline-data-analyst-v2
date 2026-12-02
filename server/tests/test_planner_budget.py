@@ -7,7 +7,8 @@ from app.llm.planner_budget import content_tokens,check_prompt,PromptBudgetError
 class PlannerBudget(unittest.TestCase):
  def test_compact_contract_keeps_semantic_boundaries(self):
   text=planner_instructions()
-  self.assertLess(len(text),6000)
+  # Character count is not the request budget. The local client measures the
+  # complete system + catalog/history/question/repair payload with Qwen's BPE.
   for term in ['clarification','unsupported','same-database','Currency','grain','equal_entity','eligibility_filters','reference_output_id','changed_fields','divide_by','count_distinct','statistics','disabled if the user says no chart','automatic if silent']:
    self.assertIn(term,text)
   self.assertNotIn('$defs',text)

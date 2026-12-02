@@ -12,6 +12,8 @@ STANDALONE_PLANNER_CONTRACT = planner_instructions(can_inherit=False)
 METRIC_CONTRACT = (
     'Return JSON. Select exact catalog table IDs from this database. Use documented metric definitions, '
     'preserving the requested filters, dates, grouping and display. Use one measure in each output. '
+    'For a documented metric, include its documented measure table and only tables required by its formula or requested fields; '
+    'do not add sibling tables merely because they are related or have similarly named columns. '
     'value_type is date|number|string|boolean, not a SQL type: SQLite INTEGER/REAL/NUMERIC maps to number, TEXT/CHAR to string. '
     'Match literal JSON types; numeric values are numbers, never quoted strings. '
     'Shape: {intent:"SIMPLE",analysis_plan:{source:{tables:[ID],join_keys?:[{from_table,from_column,to_table,to_column}]},'
@@ -20,6 +22,8 @@ METRIC_CONTRACT = (
     'chart_scope?:{preference:"required"|"automatic"|"disabled",top_n?:5|10|20},'
     'presentation?:{table_requested?,table_in_chat?}}}. Operations: sum,mean,min,max,count,count_distinct. '
     'Keep chart_scope and presentation inside analysis_plan. Omit unrequested and unused fields, never pad with null. '
+    'Set chart preference to required when a chart is explicitly requested, disabled when explicitly declined, and automatic only when silent. '
+    'A required chart must be present for a complete answer; table display choices do not change chart preference. '
     'Specify ascending as a boolean only for sorting. Omit unit. Use all pairs of declared join keys. '
     'For several documented meanings preserve the requested scope in a candidate plan for the server to prepare choices. '
     'If the scope or meaning is unavailable use {intent:"SIMPLE",context_action:"clarify",clarification:"..."}; '
