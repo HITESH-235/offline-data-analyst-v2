@@ -213,6 +213,33 @@ class MetricReviewCorrections(DatasetContextRoutes):
         self.assertEqual(result['analysis_plan']['chart_scope']['preference'],'disabled')
         self.assertFalse(result['analysis_package']['charts'])
 
+    def test_null_chart_limit_normalizes_only_without_a_chart_ranking(self):
+        scalar = self.draft()
+        scalar['analysis_plan']['chart_scope'] = {'preference': 'automatic', 'top_n': None}
+        result = self.send('Show profit', scalar)
+        self.assertEqual(result['analysis_status'], 'complete')
+        self.assertEqual(result['results']['data'], [{'Operating profit': 33}])
+        saved, = self.request('GET', '/projects/first/analyses')[1]
+        self.assertFalse(saved['analysisPackage']['charts'])
+        self.assertEqual(saved['result']['data'], result['results']['data'])
+
+        grouped = deepcopy(scalar)
+        grouped['analysis_plan']['outputs'][0]['parameters']['group_by'] = ['voucher']
+        grouped['analysis_plan']['chart_scope']['preference'] = 'required'
+        with patch('app.services.planned_analysis.execute') as execute:
+            rejected = self.send('Show profit by voucher with a chart', grouped)
+            execute.assert_not_called()
+        self.assertEqual(rejected['analysis_status'], 'incomplete')
+        self.assertIn('default Top 10', rejected['planner_diagnostics'][0]['error'])
+        self.assertFalse(rejected['analysis_package']['charts'])
+        self.assertEqual([item['id'] for item in self.request('GET', '/projects/first/analyses')[1]],
+                         [saved['id']])
+
+        for invalid in (True, '5', 5.5, 0, 7, 21, [], {}):
+            grouped['analysis_plan']['chart_scope']['top_n'] = invalid
+            with self.subTest(value=invalid), self.assertRaises(ContractError):
+                normalize_metric_draft(grouped)
+
     def test_colliding_documented_label_stops_before_execution(self):
         draft = self.draft()
         # A documented label may not replace an existing group heading.

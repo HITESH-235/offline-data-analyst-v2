@@ -85,11 +85,16 @@ def normalize_metric_draft(value):
     for container, path in ((result, '$'), (plan, '$.analysis_plan')):
         chart = container.get('chart_scope')
         if isinstance(chart, dict) and 'top_n' in chart:
-            # Disabled charts and automatic scalars have no chart ranking.
             preference = chart.get('preference', 'automatic')
-            if chart['top_n'] is None and chart.get('required') is not True and (preference == 'disabled' or
-                    (preference == 'automatic' and scalar)):
-                chart.pop('top_n', None)
+            if chart['top_n'] is None:
+                inactive = preference == 'disabled' or (preference == 'automatic' and scalar)
+                if chart.get('required') is True or not inactive:
+                    # Omission applies the viewer default and can truncate a chart.
+                    raise ConflictingOwnership(
+                        path + '.chart_scope.top_n',
+                        'null is ambiguous for an active chart; omission applies the default Top 10',
+                    )
+                chart.pop('top_n')
             elif type(chart['top_n']) is not int or chart['top_n'] not in (5, 10, 20):
                 raise ConflictingOwnership(path + '.chart_scope.top_n', 'a chart ranking needs 5, 10 or 20')
     _root_presentation(result, plan)
