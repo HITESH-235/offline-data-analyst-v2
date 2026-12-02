@@ -1,0 +1,16 @@
+{
+  "model": "qwen2.5-coder:7b",
+  "created_at": "2026-12-02T09:12:46.425471229Z",
+  "done": true,
+  "total_duration": 7144132188,
+  "load_duration": 4580796562,
+  "prompt_eval_count": 45,
+  "prompt_eval_duration": 1803433000,
+  "eval_count": 6,
+  "eval_duration": 757087000,
+  "http_elapsed_ms": 7151,
+  "decoded_object": {
+    "ok": true
+  },
+  "decoded_values_correct": true
+}

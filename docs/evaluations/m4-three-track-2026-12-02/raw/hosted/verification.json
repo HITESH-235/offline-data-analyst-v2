@@ -1,0 +1,76 @@
+{
+  "report_id": "bffe5dcd-d6be-4b1b-a764-72f3cf193a0d",
+  "count_saved_reports": 1,
+  "source_tables": [
+    "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::receipts",
+    "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::settlements",
+    "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::territories"
+  ],
+  "join_keys": [
+    {
+      "from_table": "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::receipts",
+      "from_column": "settlement_id",
+      "to_table": "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::settlements",
+      "to_column": "settlement_id"
+    },
+    {
+      "from_table": "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::settlements",
+      "from_column": "territory_id",
+      "to_table": "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::territories",
+      "to_column": "territory_id"
+    }
+  ],
+  "receipt_rows": [
+    [
+      101,
+      "North",
+      80
+    ],
+    [
+      102,
+      "North",
+      40
+    ],
+    [
+      105,
+      "South",
+      60
+    ],
+    [
+      106,
+      "South",
+      15
+    ]
+  ],
+  "result_rows": [
+    {
+      "sector": "North",
+      "Cleared yield": 120
+    },
+    {
+      "sector": "South",
+      "Cleared yield": 75
+    }
+  ],
+  "units": {
+    "Cleared yield": "EUR"
+  },
+  "chart_spec": {
+    "chart_type": "bar",
+    "x": "sector",
+    "y": "Cleared yield"
+  },
+  "reopened_chart_table_rows": [
+    {
+      "sector": "North",
+      "Cleared yield": 120
+    },
+    {
+      "sector": "South",
+      "Cleared yield": 75
+    }
+  ],
+  "source_observation_count": 4,
+  "context_revision": "545102a4-4fae-4946-af7d-619b5c55dc06",
+  "verified": true
+}

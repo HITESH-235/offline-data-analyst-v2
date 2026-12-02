@@ -1,0 +1,95 @@
+{
+  "report_id": "f822aed1-a3db-4f3f-aae7-74a988cd5fa2",
+  "rows": [
+    {
+      "sector": "North",
+      "Cleared yield": 120
+    },
+    {
+      "sector": "South",
+      "Cleared yield": 75
+    }
+  ],
+  "units": {
+    "Cleared yield": "EUR"
+  },
+  "receipts": [
+    [
+      101,
+      "North",
+      80
+    ],
+    [
+      102,
+      "North",
+      40
+    ],
+    [
+      105,
+      "South",
+      60
+    ],
+    [
+      106,
+      "South",
+      15
+    ]
+  ],
+  "source_tables": [
+    "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::receipts",
+    "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::settlements",
+    "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::territories"
+  ],
+  "join_keys": [
+    {
+      "from_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::receipts",
+      "from_column": "settlement_id",
+      "to_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::settlements",
+      "to_column": "settlement_id"
+    },
+    {
+      "from_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::settlements",
+      "from_column": "territory_id",
+      "to_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::territories",
+      "to_column": "territory_id"
+    }
+  ],
+  "chart": {
+    "id": "chart-yield_by_sector",
+    "kind": "result",
+    "table_id": "yield_by_sector",
+    "specification": {
+      "chart_type": "bar",
+      "x": "sector",
+      "y": "Cleared yield"
+    }
+  },
+  "reopened_chart_rows": [
+    {
+      "sector": "North",
+      "Cleared yield": 120
+    },
+    {
+      "sector": "South",
+      "Cleared yield": 75
+    }
+  ],
+  "context_revision": "bb29f246-7bbc-4f4b-b754-ac242d482b58",
+  "chart_preference": {
+    "preference": "automatic",
+    "top_n": 10
+  },
+  "presentation": {
+    "has_detail": true,
+    "table_ids": [
+      "yield_by_sector"
+    ],
+    "chart_ids": [
+      "chart-yield_by_sector"
+    ],
+    "table_requested": true,
+    "table_in_chat": true,
+    "preferred_view": "Table"
+  },
+  "verified": true
+}

@@ -1,0 +1,212 @@
+{
+  "request_id": "8b7ecf91-ad3b-4e99-919e-9d2cd096134f",
+  "started_at": "2026-12-02T08:58:51.963804+00:00",
+  "budget_seconds": 300.0,
+  "stages": [
+    {
+      "stage": "classifying",
+      "elapsed_ms": 35,
+      "timestamp": "2026-12-02T08:58:51.999001+00:00"
+    },
+    {
+      "stage": "planning",
+      "elapsed_ms": 49,
+      "timestamp": "2026-12-02T08:58:52.012348+00:00"
+    },
+    {
+      "stage": "repairing_plan",
+      "elapsed_ms": 175765,
+      "timestamp": "2026-12-02T09:01:47.731694+00:00"
+    }
+  ],
+  "model_calls": [
+    {
+      "number": 1,
+      "started_ms": 201,
+      "purpose": "planning",
+      "prompt_sections_characters": {
+        "system_contract": 1410,
+        "dataset_schema": 0,
+        "history": 0,
+        "catalog": 2301,
+        "question": 43,
+        "observed_categories": 0,
+        "repair_addition": 0,
+        "user_prompt_total": 3387
+      },
+      "provider": "ollama",
+      "model": "qwen2.5-coder:7b",
+      "input_characters": 4797,
+      "usage": {
+        "input_tokens": 1330,
+        "output_tokens": 718,
+        "total_tokens": 2048,
+        "cached_input_tokens": 0,
+        "reasoning_tokens": null,
+        "source": "provider"
+      },
+      "ended_ms": 175693,
+      "duration_ms": 175492
+    },
+    {
+      "number": 2,
+      "started_ms": 175793,
+      "purpose": "schema_repair",
+      "prompt_sections_characters": {
+        "system_contract": 1410,
+        "dataset_schema": 0,
+        "history": 0,
+        "catalog": 2301,
+        "question": 43,
+        "observed_categories": 0,
+        "repair_addition": 1557,
+        "user_prompt_total": 4944
+      },
+      "provider": "ollama",
+      "model": "qwen2.5-coder:7b",
+      "input_characters": 6354,
+      "remaining_budget_ms": 124207,
+      "usage": {
+        "source": "unavailable",
+        "input_tokens": null,
+        "output_tokens": null,
+        "total_tokens": null,
+        "cached_input_tokens": null,
+        "reasoning_tokens": null
+      },
+      "ended_ms": 300005,
+      "duration_ms": 124212
+    }
+  ],
+  "model_call_count": 2,
+  "planner_diagnostics": [
+    {
+      "attempt": 1,
+      "accepted": false,
+      "error": "$.analysis_plan.outputs: Every input column needs an exact, unambiguous source binding.",
+      "output": {
+        "intent": "SIMPLE",
+        "analysis_plan": {
+          "source": {
+            "tables": [
+              "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::receipts",
+              "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::settlements",
+              "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::service_fees",
+              "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::territories"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::receipts",
+                "from_column": "settlement_id",
+                "to_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::service_fees",
+                "from_column": "settlement_id",
+                "to_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::settlements",
+                "from_column": "territory_id",
+                "to_table": "upload-c6477d42-4e98-4c1a-86ec-afff74d3aa22.sqlite::territories",
+                "to_column": "territory_id"
+              }
+            ]
+          },
+          "outputs": [
+            {
+              "id": "yield_by_sector",
+              "kind": "aggregation",
+              "parameters": {
+                "measures": [
+                  {
+                    "id": "value",
+                    "column": "amount_eur",
+                    "operation": "sum",
+                    "label": "Cleared yield"
+                  }
+                ],
+                "group_by": [
+                  "sector"
+                ],
+                "filters": [
+                  {
+                    "column": "record_state",
+                    "operator": "==",
+                    "value": "cleared",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": "settlement_year",
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ]
+              }
+            }
+          ],
+          "chart_scope": {
+            "preference": "required"
+          }
+        }
+      }
+    }
+  ],
+  "planner_prompt_budgets": [
+    {
+      "input_tokens": 1330,
+      "effective_input_limit": 2048,
+      "runtime_context_length": null,
+      "model": "qwen2.5-coder:7b",
+      "fits": true
+    },
+    {
+      "input_tokens": 1914,
+      "effective_input_limit": 2048,
+      "runtime_context_length": 4096,
+      "model": "qwen2.5-coder:7b",
+      "fits": true
+    }
+  ],
+  "token_usage": {
+    "calls": 2,
+    "input_tokens": {
+      "reported_sum": 1330,
+      "reported_calls": 1,
+      "unknown_calls": 1
+    },
+    "output_tokens": {
+      "reported_sum": 718,
+      "reported_calls": 1,
+      "unknown_calls": 1
+    },
+    "total_tokens": {
+      "reported_sum": 2048,
+      "reported_calls": 1,
+      "unknown_calls": 1
+    },
+    "cached_input_tokens": {
+      "reported_sum": 0,
+      "reported_calls": 1,
+      "unknown_calls": 1
+    },
+    "reasoning_tokens": {
+      "reported_sum": null,
+      "reported_calls": 0,
+      "unknown_calls": 2
+    }
+  },
+  "metric_repair_remaining_ms": 124235,
+  "status": "timed_out",
+  "elapsed_ms": 300001,
+  "phases": [
+    {
+      "phase": "planning",
+      "started_ms": 48,
+      "duration_ms": 299963.34
+    }
+  ]
+}

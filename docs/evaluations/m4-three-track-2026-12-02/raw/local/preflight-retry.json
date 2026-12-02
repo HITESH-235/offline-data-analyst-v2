@@ -1,0 +1,13 @@
+{
+  "question": "Show yield by sector for 2025 with a chart.",
+  "model": "qwen2.5-coder:7b",
+  "contract_characters": 1410,
+  "prompt_characters": 3387,
+  "preflight": {
+    "input_tokens": 1330,
+    "effective_input_limit": 2048,
+    "runtime_context_length": 4096,
+    "model": "qwen2.5-coder:7b",
+    "fits": true
+  }
+}

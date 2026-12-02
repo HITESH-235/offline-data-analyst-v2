@@ -1,0 +1,170 @@
+{
+  "request_id": "da840401-e974-42b3-8fea-ada73433047b",
+  "started_at": "2026-12-02T08:56:48.912730+00:00",
+  "budget_seconds": 120.0,
+  "stages": [
+    {
+      "stage": "classifying",
+      "elapsed_ms": 40,
+      "timestamp": "2026-12-02T08:56:48.952556+00:00"
+    },
+    {
+      "stage": "planning",
+      "elapsed_ms": 50,
+      "timestamp": "2026-12-02T08:56:48.962391+00:00"
+    },
+    {
+      "stage": "validating",
+      "elapsed_ms": 9557,
+      "timestamp": "2026-12-02T08:56:58.470322+00:00"
+    },
+    {
+      "stage": "preparing_answer",
+      "elapsed_ms": 9561,
+      "timestamp": "2026-12-02T08:56:58.474099+00:00"
+    },
+    {
+      "stage": "publishing",
+      "elapsed_ms": 9563,
+      "timestamp": "2026-12-02T08:56:58.476304+00:00"
+    }
+  ],
+  "model_calls": [
+    {
+      "number": 1,
+      "started_ms": 52,
+      "purpose": "planning",
+      "prompt_sections_characters": {
+        "system_contract": 1410,
+        "dataset_schema": 0,
+        "history": 0,
+        "catalog": 2301,
+        "question": 43,
+        "observed_categories": 0,
+        "repair_addition": 0,
+        "user_prompt_total": 3387
+      },
+      "provider": "openrouter",
+      "model": "nvidia/nemotron-3.5-super-vl:free",
+      "input_characters": 4797,
+      "usage": {
+        "input_tokens": 1476,
+        "output_tokens": 1093,
+        "total_tokens": 2569,
+        "cached_input_tokens": 0,
+        "reasoning_tokens": 571,
+        "source": "provider"
+      },
+      "ended_ms": 9541,
+      "duration_ms": 9489
+    }
+  ],
+  "model_call_count": 1,
+  "planner_diagnostics": [
+    {
+      "attempt": 1,
+      "accepted": true,
+      "output": {
+        "intent": "SIMPLE",
+        "analysis_plan": {
+          "source": {
+            "tables": [
+              "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::receipts",
+              "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::settlements",
+              "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::territories"
+            ],
+            "join_keys": [
+              {
+                "from_table": "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::receipts",
+                "from_column": "settlement_id",
+                "to_table": "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::settlements",
+                "to_column": "settlement_id"
+              },
+              {
+                "from_table": "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::settlements",
+                "from_column": "territory_id",
+                "to_table": "upload-1319bb95-8a2d-4cb0-a263-7b68a614a369.sqlite::territories",
+                "to_column": "territory_id"
+              }
+            ]
+          },
+          "outputs": [
+            {
+              "id": "yield_by_sector",
+              "kind": "aggregation",
+              "parameters": {
+                "measures": [
+                  {
+                    "id": "value",
+                    "column": "amount_eur",
+                    "operation": "sum",
+                    "label": "Cleared yield"
+                  }
+                ],
+                "group_by": [
+                  "territories.sector"
+                ],
+                "filters": [
+                  {
+                    "column": "receipts.record_state",
+                    "operator": "==",
+                    "value": "cleared",
+                    "value_type": "string"
+                  },
+                  {
+                    "column": "receipts.record_year",
+                    "operator": "==",
+                    "value": 2025,
+                    "value_type": "number"
+                  }
+                ]
+              }
+            }
+          ],
+          "chart_scope": {
+            "preference": "required"
+          }
+        },
+        "changed_fields": []
+      }
+    }
+  ],
+  "token_usage": {
+    "calls": 1,
+    "input_tokens": {
+      "reported_sum": 1476,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "output_tokens": {
+      "reported_sum": 1093,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "total_tokens": {
+      "reported_sum": 2569,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "cached_input_tokens": {
+      "reported_sum": 0,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    },
+    "reasoning_tokens": {
+      "reported_sum": 571,
+      "reported_calls": 1,
+      "unknown_calls": 0
+    }
+  },
+  "phases": [
+    {
+      "phase": "planning",
+      "started_ms": 49,
+      "duration_ms": 9505.128
+    }
+  ],
+  "published_ms": 9571,
+  "status": "clarification",
+  "elapsed_ms": 9665
+}

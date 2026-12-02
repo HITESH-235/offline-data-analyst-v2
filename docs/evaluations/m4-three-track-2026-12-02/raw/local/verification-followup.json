@@ -1,0 +1,76 @@
+{
+  "baseline_id": "f822aed1-a3db-4f3f-aae7-74a988cd5fa2",
+  "followup_id": "6cbe59ee-0182-4d33-a4e8-62926a68a2e6",
+  "baseline_sql_rows": [
+    [
+      101,
+      "North",
+      80
+    ],
+    [
+      102,
+      "North",
+      40
+    ],
+    [
+      105,
+      "South",
+      60
+    ],
+    [
+      106,
+      "South",
+      15
+    ]
+  ],
+  "followup_sql_rows": [
+    [
+      104,
+      "North",
+      900
+    ]
+  ],
+  "baseline_saved_rows": [
+    {
+      "sector": "North",
+      "Cleared yield": 120
+    },
+    {
+      "sector": "South",
+      "Cleared yield": 75
+    }
+  ],
+  "followup_saved_rows": [
+    {
+      "sector": "North",
+      "Cleared yield": 900
+    }
+  ],
+  "same_sources": true,
+  "same_join_keys": true,
+  "same_measure_grouping": true,
+  "only_filter_change_year": true,
+  "same_unit": true,
+  "baseline_chart_reopened": {
+    "id": "chart-yield_by_sector",
+    "kind": "result",
+    "table_id": "yield_by_sector",
+    "specification": {
+      "chart_type": "bar",
+      "x": "sector",
+      "y": "Cleared yield"
+    }
+  },
+  "followup_chart_reopened": {
+    "id": "chart-yield_by_sector",
+    "kind": "result",
+    "table_id": "yield_by_sector",
+    "specification": {
+      "chart_type": "bar",
+      "x": "sector",
+      "y": "Cleared yield"
+    }
+  },
+  "both_reopened_chart_tables_match": true,
+  "verified": true
+}

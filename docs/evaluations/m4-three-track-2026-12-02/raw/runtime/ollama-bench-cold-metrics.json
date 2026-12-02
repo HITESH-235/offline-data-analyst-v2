@@ -1,0 +1,13 @@
+{
+  "model": "qwen2.5-coder:7b",
+  "created_at": "2026-12-02T09:12:28.230552124Z",
+  "done": true,
+  "total_duration": 22703684589,
+  "load_duration": 5822133315,
+  "prompt_eval_count": 131,
+  "prompt_eval_duration": 4252982000,
+  "eval_count": 80,
+  "eval_duration": 12625518000,
+  "http_elapsed_ms": 22713,
+  "decode_error": "Expecting ',' delimiter: line 2 column 88 (char 89)"
+}
