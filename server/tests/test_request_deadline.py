@@ -12,9 +12,9 @@ from pathlib import Path
 from unittest.mock import patch
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from app.api.v1.chat import handle_chat_message, stream_chat_message, supervised_events
-from app.core.config import settings
-from app.models.chat import ChatRequest, DBChatHistory
+from app.api.v1.chat import handle_chat_message, stream_chat_message, supervised_events, stream_clarification_selection
+from app.core.config import Settings, settings
+from app.models.chat import ChatRequest, ClarificationSelection, DBChatHistory
 from app.models.project import DBProject
 from app.services.analysis_context import load_context
 from app.services.request_control import RequestControl, current_request, checkpoint
@@ -39,7 +39,8 @@ class RequestDeadlineTest(unittest.TestCase):
         self.stack = ExitStack()
         self.stack.enter_context(patch('app.api.v1.chat.SessionLocal', self.factory))
         self.stack.enter_context(patch.object(settings, 'WORKSPACE_DIR', self.tmp.name))
-        self.stack.enter_context(patch.object(settings, 'CHAT_REQUEST_TIMEOUT_SECONDS', 0.08))
+        self.stack.enter_context(patch.object(settings, 'LLM_PROVIDER', 'ollama'))
+        self.stack.enter_context(patch.object(settings, 'OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS', 0.08))
         self.stack.enter_context(patch('app.api.v1.chat.DatasetManager.get_dataset', return_value=True))
         self.stack.enter_context(patch('app.api.v1.chat.MetadataService.get_profile', return_value={'columns':['value']}))
         self.stack.enter_context(patch('app.api.v1.chat.MetadataService.get_catalog_index', return_value={'tables':{}}))
@@ -62,6 +63,24 @@ class RequestDeadlineTest(unittest.TestCase):
         self.release.wait(2)
         self.finished.set()
         return {'intent':'CONVERSATION'}
+
+    def test_local_budget_configuration_and_stream_headers(self):
+        with patch.dict('os.environ', {}, clear=True):
+            defaults = Settings(_env_file=None)
+            self.assertEqual(defaults.OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS, 360)
+            self.assertEqual(defaults.CHAT_REQUEST_TIMEOUT_SECONDS, 120)
+            with patch.dict('os.environ', {'OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS': '420'}):
+                configured = Settings(_env_file=None)
+        choice = ClarificationSelection(project_id='test', clarification_id='pending', option_id='run_report')
+        with patch.object(settings, 'OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS',
+                          configured.OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS):
+            local = asyncio.run(stream_chat_message(self.request))
+            selection = asyncio.run(stream_clarification_selection(choice))
+            with patch.object(settings, 'LLM_PROVIDER', 'openrouter'):
+                hosted = asyncio.run(stream_chat_message(self.request))
+        self.assertEqual(local.headers['X-Request-Timeout-Seconds'], '420.0')
+        self.assertEqual(hosted.headers['X-Request-Timeout-Seconds'], str(settings.CHAT_REQUEST_TIMEOUT_SECONDS))
+        self.assertEqual(selection.headers['X-Request-Timeout-Seconds'], str(settings.CHAT_REQUEST_TIMEOUT_SECONDS))
 
     def test_json_slow_planner_is_bounded_and_late_result_is_fenced(self):
         with patch('app.api.v1.chat.QueryPlanner.plan_query', side_effect=self.slow) as planner, patch('app.api.v1.chat.Agent.run', return_value={'content':'late success','type':'text'}) as agent:
@@ -91,6 +110,7 @@ class RequestDeadlineTest(unittest.TestCase):
             events = asyncio.run(consume())
             self.assertLess(time.monotonic() - started, 0.5)
             self.assertEqual(events[-1]['stage'], 'timed_out')
+            self.assertEqual(events[-1]['result']['analysis_status'], 'timed_out')
             self.assertNotIn('completed', [e['stage'] for e in events])
             self.release.set()
             self.assertTrue(self.finished.wait(1))
@@ -144,7 +164,7 @@ class RequestDeadlineTest(unittest.TestCase):
                 return json.dumps({'intent':'INVALID' if len(calls) == 1 else 'CONVERSATION'})
             finally:
                 if len(calls) == 2: self.finished.set()
-        with patch.object(settings, 'CHAT_REQUEST_TIMEOUT_SECONDS', 0.16), patch('app.llm.planner.OllamaClient.call_model', side_effect=model):
+        with patch.object(settings, 'OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS', 0.16), patch('app.llm.planner.OllamaClient.call_model', side_effect=model):
             started = time.monotonic()
             response = asyncio.run(handle_chat_message(self.request))
             self.assertEqual(response.status_code, 504)
@@ -165,7 +185,7 @@ class RequestDeadlineTest(unittest.TestCase):
             response = await stream_chat_message(self.request)
             events = [json.loads(line) async for line in response.body_iterator]
             return result, events
-        with patch.object(settings, 'CHAT_REQUEST_TIMEOUT_SECONDS', 2), patch('app.api.v1.chat.QueryPlanner.plan_query', return_value={'intent':'CONVERSATION'}), patch('app.api.v1.chat.Agent.run', return_value={'content':'hello','type':'text'}):
+        with patch.object(settings, 'OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS', 2), patch('app.api.v1.chat.QueryPlanner.plan_query', return_value={'intent':'CONVERSATION'}), patch('app.api.v1.chat.Agent.run', return_value={'content':'hello','type':'text'}):
             result, events = asyncio.run(normal())
         self.assertEqual(result['content'], 'hello')
         self.assertEqual(events[-1]['stage'], 'completed')

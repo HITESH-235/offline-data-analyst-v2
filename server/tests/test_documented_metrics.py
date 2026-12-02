@@ -220,7 +220,7 @@ class DocumentedMetricsTest(DatasetContextRoutes):
         self.assertEqual(len(report['planner_diagnostics']),2)
         self.assertEqual(self.saved(),[])
 
-        with patch.object(settings,'CHAT_REQUEST_TIMEOUT_SECONDS',5):
+        with patch.object(settings, 'LLM_PROVIDER', 'ollama'), patch.object(settings, 'OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS', 5):
             _, report = self.send_metric('Show profit', wrong)
         self.assertIn('Insufficient request time',report['content'])
         self.assertEqual(len(report['planner_diagnostics']),1)

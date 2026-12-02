@@ -121,9 +121,15 @@ async def supervised_events(request, control, connection=None, *, process=None):
             control.stop('cancelled')
 
 
+def chat_request_control(request: ChatRequest | ClarificationSelection) -> RequestControl:
+    if isinstance(request, ChatRequest) and settings.LLM_PROVIDER == "ollama":
+        return RequestControl(settings.OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS)
+    return RequestControl(settings.CHAT_REQUEST_TIMEOUT_SECONDS)
+
+
 @router.post("/message", status_code=status.HTTP_200_OK)
 async def handle_chat_message(request: ChatRequest, connection: Request = None):
-    control = RequestControl(settings.CHAT_REQUEST_TIMEOUT_SECONDS)
+    control = chat_request_control(request)
     async for event in supervised_events(request, control, connection):
         if event['stage'] == 'timed_out':
             return JSONResponse(event['result'], status_code=504)
@@ -145,7 +151,7 @@ async def stream_clarification_selection(request: ClarificationSelection):
 
 
 def chat_stream(request):
-    control = RequestControl(settings.CHAT_REQUEST_TIMEOUT_SECONDS)
+    control = chat_request_control(request)
 
     async def stream():
         try:
@@ -158,7 +164,7 @@ def chat_stream(request):
     # StreamingResponse cancels the iterator on disconnect, invoking its fence.
     return StreamingResponse(stream(), media_type="application/x-ndjson", headers={
         "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
-        "X-Request-Timeout-Seconds": str(settings.CHAT_REQUEST_TIMEOUT_SECONDS)})
+        "X-Request-Timeout-Seconds": str(control.data["budget_seconds"])})
 
 
 def process_chat_message(request, db, emit):

@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     OPENROUTER_MODEL: str = "nvidia/nemotron-3.5-super-vl:free"
 
     CHAT_REQUEST_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=3600)
+    OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS: float = Field(default=360.0, gt=0, le=3600)
 
     # Ollama configurations
     OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
