@@ -3,6 +3,7 @@ import io
 import json
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -50,9 +51,9 @@ class TokenAccounting(unittest.TestCase):
             'total_tokens':130, 'cached_input_tokens':80, 'reasoning_tokens':10})
         self.assertEqual((call['provider'], call['model'], call['purpose']), ('openrouter','fixture-model','generation'))
         self.assertGreaterEqual(call['duration_ms'], 0)
-        from pathlib import Path
         saved = json.loads(next(Path(self.tmp.name).rglob(self.control.id+'.json')).read_text())
         self.assertEqual(saved['token_usage']['total_tokens']['reported_sum'], 130)
+        self.assertNotIn('ollama_timing', saved['model_calls'][0])
         for sensitive in ['private-prompt-marker','test-only-secret','must-not-be-saved','Authorization']:
             self.assertNotIn(sensitive, json.dumps(saved))
 
@@ -93,17 +94,53 @@ class TokenAccounting(unittest.TestCase):
 
     def test_ollama_generate_and_chat_report_native_counts(self):
         self.config.LLM_PROVIDER = 'ollama'
-        def response():return io.BytesIO(json.dumps({'response':'local answer','message':{'content':'chat answer'},
-                'prompt_eval_count':11,'eval_count':18,'prompt_eval_cached_count':4}).encode())
+        def response():
+            return io.BytesIO(json.dumps({
+                'response': 'local answer', 'message': {'content': 'chat answer'},
+                'prompt_eval_count': 11, 'eval_count': 18, 'prompt_eval_cached_count': 4,
+                'total_duration': 2_000_000_000, 'load_duration': 0,
+                'prompt_eval_duration': 300_000_000, 'eval_duration': 1_600_000_000,
+                'other_field': 'private-response-marker',
+            }).encode())
+        self.assertEqual(self.call(response()), 'local answer')
         opener = SimpleNamespace(open=lambda *a, **k: response())
         with patch('urllib.request.build_opener', return_value=opener):
-            self.assertEqual(OllamaClient.call_model('question'), 'local answer')
             self.assertEqual(OllamaClient.call_model_chat([{'role':'user','content':'question'}]), 'chat answer')
-        calls = self.control.data['model_calls']
+        saved = json.loads(next(Path(self.tmp.name).rglob(self.control.id+'.json')).read_text())
+        calls = saved['model_calls']
         self.assertEqual([c['purpose'] for c in calls], ['generation','agent_chat'])
-        self.assertTrue(all(c['usage']['total_tokens']==29 for c in calls))
-        self.assertEqual(self.control.data['token_usage']['total_tokens']['reported_sum'], 58)
+        for call in calls:
+            self.assertEqual(call['ollama_timing'], {
+                'total_duration_ns': 2_000_000_000, 'load_duration_ns': 0,
+                'prompt_eval_duration_ns': 300_000_000, 'eval_duration_ns': 1_600_000_000,
+                'prompt_eval_count': 11, 'eval_count': 18,
+            })
+            self.assertEqual(call['usage']['total_tokens'], 29)
+        self.assertEqual(saved['token_usage']['total_tokens']['reported_sum'], 58)
         self.assertIsNone(calls[0]['usage']['reasoning_tokens'])
+        for marker in ['private-prompt-marker', 'private-response-marker', 'local answer', 'chat answer']:
+            self.assertNotIn(marker, json.dumps(saved))
+
+    def test_ollama_absent_and_invalid_timings_do_not_change_planner_response(self):
+        self.config.LLM_PROVIDER = 'ollama'
+        draft = json.dumps({'intent': 'CONVERSATION', 'context_action': 'standalone'})
+        with patch('app.llm.planner_budget.check_prompt', return_value={'input_tokens': 11}):
+            with model_metadata(purpose='planning'):
+                self.assertEqual(self.call(self.body(response=draft, prompt_eval_count=11)), draft)
+            with model_metadata(purpose='schema_repair'):
+                self.assertEqual(self.call(self.body(
+                    response=draft, prompt_eval_count=11, eval_count=5, total_duration='100',
+                    load_duration=True, prompt_eval_duration=-1, eval_duration=2.5,
+                )), draft)
+
+        first, repair = self.control.data['model_calls']
+        unknown = dict.fromkeys(('total_duration_ns', 'load_duration_ns',
+                                 'prompt_eval_duration_ns', 'eval_duration_ns'))
+        self.assertEqual(first['ollama_timing'], {**unknown, 'prompt_eval_count': 11, 'eval_count': None})
+        self.assertEqual(repair['ollama_timing'], {**unknown, 'prompt_eval_count': 11, 'eval_count': 5})
+        self.assertEqual(self.control.data['token_usage']['total_tokens'], {
+            'reported_sum': 16, 'reported_calls': 1, 'unknown_calls': 1,
+        })
 
     def test_chat_purpose_and_scoped_metadata_do_not_leak_between_calls(self):
         opener = SimpleNamespace(open=lambda *a, **k: self.body({'prompt_tokens':2}))

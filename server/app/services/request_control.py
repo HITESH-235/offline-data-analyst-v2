@@ -153,11 +153,13 @@ def model_metadata(**metadata):
         current_model_metadata.reset(token)
 
 
-def record_model_usage(usage):
+def record_model_usage(usage, *, ollama_timing=None):
     control, call = current_request.get(), current_model_call.get()
     if control is not None and call is not None:
         with control.lock:
             call['usage'] = usage
+            if ollama_timing is not None:
+                call['ollama_timing'] = ollama_timing
             control.summarize_usage()
             control.persist()
 
