@@ -7,12 +7,15 @@ from app.analysis.relationships import flatten
 from app.analysis.repair_semantics import ConflictingOwnership
 
 
+_HANDLE = re.compile(r'(?<!\w)@[tr][0-9]+(?:_[A-Za-z0-9_-]{16})?(?![\w-])')
+
+
 class SourceHandles:
     def __init__(self, catalog, mode):
         self.mode = mode
-        self.reference = secrets.token_hex(6)
-        self.tables = {f'@t{i}': table for i, table in enumerate(sorted(catalog['tables']))}
-        self.edges = {f'@r{i}': deepcopy(edge) for i, edge in enumerate(catalog['relationships'])
+        self.reference = secrets.token_urlsafe(12)
+        self.tables = {f'@t{i}_{self.reference}': table for i, table in enumerate(sorted(catalog['tables']))}
+        self.edges = {f'@r{i}_{self.reference}': deepcopy(edge) for i, edge in enumerate(catalog['relationships'])
                       if edge['from_table'] in self.tables.values()
                       and edge['to_table'] in self.tables.values()}
 
@@ -32,13 +35,13 @@ class SourceHandles:
 
     @property
     def instruction(self):
-        common = (' Use table handles in source.tables and '
+        common = (' Copy complete table handles exactly, including their suffix, in source.tables and '
                   'population.grain_table, including output-specific sources. Refer to columns by their catalog '
                   'column names, qualifying with a table handle if needed. ')
         if self.mode == 'tables':
             return common + 'In join_keys use exact canonical table IDs from table_ids, and every ordered column pair.'
         return common + ('Replace join_keys with source.relationships:[{id,direction:"forward"|"reverse"}]. '
-                         'Use one relationship handle per whole constraint. Forward follows from_table to to_table; '
+                         'Copy one complete relationship handle per whole constraint. Forward follows from_table to to_table; '
                          'reverse swaps endpoints, preserving pair order. Do not send join_keys.')
 
     @staticmethod
@@ -115,8 +118,8 @@ class SourceHandles:
         if not isinstance(result, dict):
             return result
         # The planner expands its own synchronous response using the map it
-        # used to build the prompt. A legacy echo can detect a mismatch but
-        # does not select the map or authorize a source.
+        # used to build the prompt. Each handle carries that map's namespace;
+        # an optional echo must agree but does not select a map.
         if 'catalog_ref' in result and result.pop('catalog_ref') != self.reference:
             self.reject('Stale or invalid planner catalog reference.')
         plans = [result['analysis_plan']] if isinstance(result.get('analysis_plan'), dict) else []
@@ -162,5 +165,4 @@ class SourceHandles:
         if isinstance(value, list):
             return any(self.unresolved(item) for item in value)
         # Reserve these spellings on the experimental wire only.
-        return isinstance(value, str) and (self.reference in value or
-                re.search(r'(?<!\w)@[tr][0-9]+(?!\w)', value) is not None)
+        return isinstance(value, str) and (self.reference in value or _HANDLE.search(value) is not None)
