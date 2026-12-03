@@ -36,14 +36,25 @@ class SourceHandleExpansion(unittest.TestCase):
         keys = self.handles.expand(self.draft)['analysis_plan']['outputs'][0]['source']['join_keys']
         self.assertEqual(keys, flatten(self.edge))
 
+    def test_optional_echo_does_not_select_catalog_or_change_expansion(self):
+        expected = self.handles.expand(self.draft)
+        missing = copy.deepcopy(self.draft)
+        del missing['catalog_ref']
+        self.assertEqual(self.handles.expand(missing), expected)
+        self.assertNotIn('catalog_ref', expected)
+        for invalid in (None, '', 0, 'old-reference'):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ConflictingOwnership, 'Stale or invalid'):
+                self.handles.expand({**missing, 'catalog_ref': invalid})
+
     def test_stale_unknown_out_of_scope_and_ambiguous_reject(self):
-        with self.assertRaisesRegex(ConflictingOwnership, 'stale'):
+        with self.assertRaisesRegex(ConflictingOwnership, 'Stale'):
             SourceHandles(self.catalog, 'relationships').expand(self.draft)
         for change, error in [({'tables': ['@t8', '@t1']}, 'out-of-scope'),
                               ({'tables': ['@t1']}, 'outside'),
                               ({'relationships': [{'id': '@r4', 'direction': 'reverse'}]}, 'Unknown'),
                               ({'relationships': [{'id': '@r0', 'direction': 'sideways'}]}, 'invalid')]:
             draft = copy.deepcopy(self.draft)
+            del draft['catalog_ref']
             draft['analysis_plan']['outputs'][0]['source'].update(change)
             with self.subTest(change=change), self.assertRaisesRegex(ConflictingOwnership, error):
                 self.handles.expand(draft)
@@ -54,14 +65,15 @@ class SourceHandleExpansion(unittest.TestCase):
             ambiguous.expand(self.draft)
 
 
-def check_chat(mode):
+def check_chat(mode, *, echo_reference):
     class HandleChat(M4):
         def runTest(self):
             draft = self.draft(self.dispatch, self.dispatch_tables, 'amount_eur', 'sector', self.filters_dispatch())
             pending_draft = copy.deepcopy(draft)
             def response(*, prompt, **kwargs):
                 catalog = json.loads(prompt.splitlines()[0].removeprefix('Catalog: '))
-                pending_draft['catalog_ref'] = catalog['catalog_ref']
+                if echo_reference:
+                    pending_draft['catalog_ref'] = catalog['catalog_ref']
                 src = pending_draft['analysis_plan']['source']
                 if mode == 'tables':
                     mapping = {name: alias for alias, name in catalog['table_ids'].items()}
@@ -125,8 +137,8 @@ def check_chat(mode):
 
 
 class SourceHandlePersistence(unittest.TestCase):
-    def test_tables(self):
-        check_chat('tables')
+    def test_tables_with_matching_echo(self):
+        check_chat('tables', echo_reference=True)
 
-    def test_relationships(self):
-        check_chat('relationships')
+    def test_relationships_without_echo(self):
+        check_chat('relationships', echo_reference=False)

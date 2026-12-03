@@ -220,7 +220,7 @@ class QueryPlanner:
                         semantic_original = plan
                 rejected = semantic_original if semantic_original is not None else decoded
                 if handles:
-                    prompt += '\nKeep using the same catalog_ref and handle representation. The rejected plan below may use expanded IDs.'
+                    prompt += '\nKeep using the same handle representation. The rejected plan below may use expanded IDs.'
                 prompt += ('\nSingle repair: '+str(error)+
                            '\nRejected: '+json.dumps(sanitize(rejected if rejected is not None else raw_response),separators=(',',':'))+
                            ('\nCorrect only the identified measure and dependent unit. Preserve all other fields.'

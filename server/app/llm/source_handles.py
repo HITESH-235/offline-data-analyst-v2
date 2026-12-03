@@ -32,7 +32,7 @@ class SourceHandles:
 
     @property
     def instruction(self):
-        common = (' Echo catalog_ref at reply root for executable plans. Use table handles in source.tables and '
+        common = (' Use table handles in source.tables and '
                   'population.grain_table, including output-specific sources. Refer to columns by their catalog '
                   'column names, qualifying with a table handle if needed. ')
         if self.mode == 'tables':
@@ -114,13 +114,15 @@ class SourceHandles:
         result = deepcopy(draft)
         if not isinstance(result, dict):
             return result
-        reference = result.pop('catalog_ref', None)
+        # The planner expands its own synchronous response using the map it
+        # used to build the prompt. A legacy echo can detect a mismatch but
+        # does not select the map or authorize a source.
+        if 'catalog_ref' in result and result.pop('catalog_ref') != self.reference:
+            self.reject('Stale or invalid planner catalog reference.')
         plans = [result['analysis_plan']] if isinstance(result.get('analysis_plan'), dict) else []
         options = result.get('clarification_options')
         if isinstance(options, dict):
             plans.extend(options.values())
-        if (plans or reference is not None) and reference != self.reference:
-            self.reject('Missing or stale planner catalog reference.')
         for plan in plans:
             if not isinstance(plan, dict):
                 self.reject('Malformed executable plan.')
