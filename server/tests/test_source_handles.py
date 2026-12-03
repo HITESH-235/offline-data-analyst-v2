@@ -109,6 +109,15 @@ def check_chat(mode):
                 stopped = self.choose(stale, 'run_report')
                 self.assertNotEqual(stopped.get('result', {}).get('analysis_status'), 'complete')
                 self.assertEqual(len(self.saved()), 2)
+                _, rejected = self.send('Show yield by sector for 2025 with a chart.', self.dispatch,
+                    draft={'catalog_ref': 'old', 'intent': 'SIMPLE', 'analysis_plan': {
+                        'source': {'tables': ['@t0']}, 'outputs': []}})
+                self.model.assert_called_once()
+                self.assertEqual(rejected['analysis_status'], 'incomplete')
+                self.assertEqual(rejected['planner_diagnostics'][0]['output'], '[experimental draft withheld]')
+                self.assertNotIn('@t0', json.dumps(rejected))
+                self.assertEqual(len(self.saved()), 2)
+
 
 
     test = HandleChat()

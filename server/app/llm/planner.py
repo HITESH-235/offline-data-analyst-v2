@@ -199,7 +199,8 @@ class QueryPlanner:
                     raise ContractError('$.analysis_plan',str(error)) from None
                 from app.services.output_identity import OutputIdentityError
                 diagnostic={'attempt':attempt+1,'accepted':False,'error':sanitize(str(error)),
-                            'output':sanitize(decoded if decoded is not None else raw_response)}
+                            'output':('[experimental draft withheld]' if handles else
+                                      sanitize(decoded if decoded is not None else raw_response))}
                 diagnostics.append(diagnostic)
                 logger.info('Planner diagnostic: %s',json.dumps(diagnostic))
                 if isinstance(error,OutputIdentityError):raise
