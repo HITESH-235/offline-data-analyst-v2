@@ -462,10 +462,23 @@ class DatasetContextTest(DatasetContextRoutes):
         draft = {'intent': 'SIMPLE', 'analysis_plan': plan}
         proposed = self.chat(draft)[1]
         self.assertEqual(proposed['analysis_status'], 'clarification', proposed)
+        option, = proposed['clarification']['options']
+        self.assertEqual(option['id'], 'run_limited_report')
+        selection = {'project_id': 'first', 'clarification_id': proposed['id']}
+        status, events = self.request('POST', '/chat/clarification/stream',
+                                      {**selection, 'option_id': 'run_report'})
+        self.assertEqual(status, 200)
+        self.assertEqual(events[-1]['status_code'], 400, events)
+        self.assertIn('not part of the pending clarification', events[-1]['error'])
+        self.assertEqual(self.request('GET', '/projects/first/analyses')[1], [])
+
         self.replace('first', self.heat, context)
-        _, events = self.request('POST', '/chat/clarification/stream',
-                                 {'project_id': 'first', 'clarification_id': proposed['id'], 'option_id': 'run_report'})
+        status, events = self.request('POST', '/chat/clarification/stream',
+                                      {**selection, 'option_id': option['id']})
+        self.assertEqual(status, 200)
         self.assertEqual(events[-1]['status_code'], 409, events)
+        self.assertIn('Dataset context changed', events[-1]['error'])
+        self.assertEqual(self.request('GET', '/projects/first/analyses')[1], [])
 
         ranking = self.chat(draft, data={'authorized_analysis': plan})[1]
         self.assertEqual(ranking['analysis_status'], 'complete', ranking)
