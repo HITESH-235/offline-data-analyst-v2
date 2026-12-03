@@ -7,6 +7,7 @@ import { requestWatchdog } from "./requestWatchdog.js";
 const ProjectContext = createContext(null);
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api/v1";
+const DEFAULT_DATABASE_SCOPED_MODE = true;
 
 async function loadSavedAnalyses(projectId, signal) {
     const response = await fetch(`${BACKEND_URL}/projects/${encodeURIComponent(projectId)}/analyses`, { signal });
@@ -39,12 +40,13 @@ export const ProjectProvider = ({ children }) => {
   const [datasets, setDatasets] = useState([]);
   const [databases, setDatabases] = useState([]);
   const [databaseScopeId, setDatabaseScopeId] = useState(null);
-  const [databaseScopedMode, setDatabaseScopedMode] = useState(false);
+  const [databaseScopedMode, setDatabaseScopedMode] = useState(DEFAULT_DATABASE_SCOPED_MODE);
   const [activeDatasetId, setActiveDatasetId] = useState(null);
   const [activeDatasetPreview, setActiveDatasetPreview] = useState(null);
   const [activeDatasetProfile, setActiveDatasetProfile] = useState(null);
   const [historyByProject, setHistoryByProject] = useState({});
   const chatHistory = historyByProject[activeProjectId] ?? [];
+  const projectSelection = useRef({ id: null });
   const datasetRequest = useRef(0);
   const pendingProjects = useRef(new Set());
   const [isLoading, setIsLoading] = useState(false);
@@ -70,9 +72,10 @@ export const ProjectProvider = ({ children }) => {
         const data = await response.json();
         setProjects(data);
         if (data.length > 0) {
-          if (!data.some(project => project.id === activeProjectId)) {
+          const selectedId = projectSelection.current.id;
+          if (!data.some(project => project.id === selectedId)) {
             selectProject(data[0].id, data[0].name);
-          } else await loadProjectDatasets(activeProjectId);
+          } else await loadProjectDatasets(selectedId);
         } else {
           // Auto-create default project if none exists
           await createProject("Default Project");
@@ -86,6 +89,8 @@ export const ProjectProvider = ({ children }) => {
   // Project uploads and the shared read-only catalog remain separate backend
   // authorities, but both are returned as selectable tables by this route.
   const loadProjectDatasets = async (projectId) => {
+    const selection = projectSelection.current;
+    if (selection.id !== projectId) return;
     try {
       const [datasetResponse, databaseResponse] = await Promise.all([
         projectId
@@ -95,9 +100,11 @@ export const ProjectProvider = ({ children }) => {
           ? fetch(`${BACKEND_URL}/datasets/project/${encodeURIComponent(projectId)}/databases`)
           : Promise.resolve(null),
       ]);
-      if (datasetResponse.ok) setDatasets(await datasetResponse.json());
-      if (databaseResponse?.ok) {
-        const items = await databaseResponse.json();
+      const tables = datasetResponse.ok ? await datasetResponse.json() : null;
+      const items = databaseResponse?.ok ? await databaseResponse.json() : null;
+      if (selection !== projectSelection.current) return;
+      if (tables) setDatasets(tables);
+      if (items) {
         setDatabases(items);
         setDatabaseScopeId(current => current && items.some(item => item.id === current) ? current : null);
       } else if (!projectId) {
@@ -111,6 +118,8 @@ export const ProjectProvider = ({ children }) => {
 
   // 3. Select Active Project
   const selectProject = async (id, name) => {
+    projectSelection.current = { id };
+    datasetRequest.current++;
     setActiveProjectId(id);
     setActiveProjectName(name);
     setDatasets([]);
@@ -118,8 +127,9 @@ export const ProjectProvider = ({ children }) => {
     setActiveDatasetId(null);
     setActiveDatasetPreview(null);
     setActiveDatasetProfile(null);
-    setDatabaseScopedMode(false);
+    setDatabaseScopedMode(DEFAULT_DATABASE_SCOPED_MODE);
     setDatabaseScopeId(null);
+    setIsLoading(false);
     await loadProjectDatasets(id);
   };
 
@@ -172,11 +182,12 @@ export const ProjectProvider = ({ children }) => {
         method: "DELETE"
       });
       if (response.ok) {
-        await loadProjects();
-        if (activeProjectId === id) {
+        if (projectSelection.current.id === id) {
+          projectSelection.current = { id: null };
           setActiveProjectId(null);
           setActiveProjectName("");
         }
+        await loadProjects();
       }
     } catch (error) {
       console.error("Delete project failed:", error);
@@ -218,17 +229,23 @@ export const ProjectProvider = ({ children }) => {
   };
 
   const uploadDatabase = async (file) => {
-    if (!activeProjectId || !file) throw new Error('Choose a project and a SQLite database file.');
+    const selection = projectSelection.current;
+    if (!selection.id || !file) throw new Error('Choose a project and a SQLite database file.');
     const body = new FormData();
     body.append('file', file);
-    const response = await fetch(`${BACKEND_URL}/datasets/project/${encodeURIComponent(activeProjectId)}`, {
-      method: 'POST', body,
-    });
-    if (!response.ok) throw new Error(await responseError(response, 'Could not upload this SQLite database.'));
-    const uploaded = await response.json();
-    await loadProjectDatasets(activeProjectId);
-    setDatabaseScopeId(uploaded.id);
-    return uploaded;
+    try {
+      const response = await fetch(`${BACKEND_URL}/datasets/project/${encodeURIComponent(selection.id)}`, {
+        method: 'POST', body,
+      });
+      if (selection !== projectSelection.current) return;
+      if (!response.ok) throw new Error(await responseError(response, 'Could not upload this SQLite database.'));
+      const uploaded = await response.json();
+      if (selection !== projectSelection.current) return;
+      await loadProjectDatasets(selection.id);
+      if (selection === projectSelection.current) return uploaded;
+    } catch (error) {
+      if (selection === projectSelection.current) throw error;
+    }
   };
 
   const replaceDatabaseContext = async (databaseId, file) => {

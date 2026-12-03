@@ -140,7 +140,7 @@ export const ChatPanel = ({ datasetName, onOpenResult }) => {
         <div className="database-chat-controls">
           <label className="database-chat-toggle">
             <input type="checkbox" checked={databaseScopedMode} onChange={event => setDatabaseScopedMode(event.target.checked)} />
-            <span>Database-scoped analysis <small>M2C preview</small></span>
+            <span>Database-scoped analysis <small>Turn off to chat with a table</small></span>
           </label>
           {databaseScopedMode && <>
             <label className="database-chat-label" htmlFor="database-chat-select">Working database</label>
