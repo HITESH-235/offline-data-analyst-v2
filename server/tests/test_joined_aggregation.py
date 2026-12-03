@@ -159,6 +159,7 @@ class JoinedAggregationTest(unittest.TestCase):
         one_to_one=DatasetManager.load_joined_snapshot(tables,keys)
         self.assertEqual(execute('aggregation',amount('invoice_amount'),one_to_one)['data'],[{'Total':270}])
 
+    @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
     def test_custom_joined_python_stops_before_selector_and_sandbox(self):
         from app.llm.agent import Agent
         from app.services.planned_analysis import UnsupportedOperation

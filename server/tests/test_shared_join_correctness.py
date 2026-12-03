@@ -502,6 +502,7 @@ class SharedJoinCorrectness(Offline):
         with sqlite3.connect(self.root/'circulation.sqlite') as db:
             self.assertEqual(db.execute('SELECT SUM(hours) FROM deposits').fetchone()[0],1010)
 
+    @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
     def test_custom_and_publication_bypasses_reject_even_accurate_joined_values(self):
         snapshot=DatasetManager.load_joined_snapshot([DEPOSIT,COLLECTION,SECTOR],DEPOSIT_KEYS)
         detached=snapshot.frame.copy()

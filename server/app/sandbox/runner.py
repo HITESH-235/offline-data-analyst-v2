@@ -8,6 +8,7 @@ import logging
 from typing import Dict, Any, Tuple, Optional
 from app.services.request_control import current_request, checkpoint, RequestStopped
 from contextlib import nullcontext
+from app.core import constants
 from app.core.constants import SANDBOX_TIMEOUT_SECONDS, SANDBOX_MAX_MEMORY_MB
 from app.sandbox.validator import validate_code_safety
 
@@ -34,6 +35,12 @@ class SandboxRunner:
         Validates python_code and executes it in an isolated subprocess.
         Returns execution results including stdout, error trace, and generated plot paths.
         """
+        if not constants.CUSTOM_PYTHON_ENABLED:
+            return {
+                "success": False, "unsupported": True,
+                "error": constants.CUSTOM_PYTHON_UNAVAILABLE, "stdout": "", "variables": {},
+            }
+
         # 1. Run security check
         is_safe, security_errors = validate_code_safety(python_code)
         if not is_safe:

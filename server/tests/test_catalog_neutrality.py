@@ -72,6 +72,7 @@ class AssembledPrompts(Offline):
  def test_selector_clarifies_and_never_combines_uncertainty_with_sources(self):
   for value,error in [({'clarification':'Which documented definition?'},SourceClarification),({'clarification':'Which source?','tables_needed':['x']},ValueError)]:
    with patch('app.llm.client.OllamaClient.call_model',return_value=json.dumps(value)),self.assertRaises(error):TableSelector.select_tables('sales','readings.csv')
+ @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
  def test_actual_custom_agent_and_retry_use_resolved_correlation_not_wording(self):
   f=pd.DataFrame({'pulse':[1.,2.,4.],'load':[3.,6.,12.]});self.dataset('signals.csv',f)
   p={'columns':['load','pulse'],'method':'spearman'};r=execute('correlation',p,f)
@@ -85,6 +86,7 @@ class AssembledPrompts(Offline):
   for call in model.call_args_list:self.assert_neutral(json.dumps(call.args))
   self.assertFalse(response.get('failed'),response)
   self.assertEqual(response['results']['correlation']['columns'],['load','pulse'])
+ @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
  def test_custom_histogram_without_expressible_contract_stops_before_models(self):
   from app.services.planned_analysis import UnsupportedOperation
   for contract in [None,{'outputs':[{'id':'x','kind':'aggregation','parameters':aggregate()['analysis_plan']['outputs'][0]['parameters']}],'chart_scope':{'preference':'required'}}]:

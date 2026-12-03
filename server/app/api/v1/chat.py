@@ -1,8 +1,9 @@
 """Chat request boundary.
 
 Resolve one complete typed plan, execute it through planned_analysis.run, and
-publish once through analysis_package.finalize. Conversation and custom Python
-are separate Agent routes. Persistence stays behind the request control fence.
+publish once through analysis_package.finalize. Conversation uses the Agent,
+and custom Python is subject to the release policy. Persistence stays behind
+the request control fence.
 """
 
 import asyncio
@@ -13,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse, JSONResponse
 import threading
 from contextlib import nullcontext
+from app.core import constants
 from app.core.config import settings
 from app.api.v1.plan_body import PlanJSONRoute
 from app.services.request_control import RequestControl, RequestStopped, current_request, checkpoint, terminal_stage, phase
@@ -275,7 +277,7 @@ def _process_chat_message(request, db, emit, dataset_evidence):
     try:
         from app.analysis.operations import validate_plan
         from app.services.analysis_context import load_context
-        from app.services.planned_analysis import run, validate_context
+        from app.services.planned_analysis import UnsupportedOperation, run, validate_context
         from app.services.publication_scope import (
             LIMITED_REPORT_OPTION, grouped_limits, needs_confirmation, proposal,
             require_custom_scope, verify_client_plan,
@@ -308,12 +310,13 @@ def _process_chat_message(request, db, emit, dataset_evidence):
         checkpoint()
         plan_response=validate_plan(plan_response,history=history)
         intent=plan_response['intent']
+        if intent == 'COMPLEX' and not constants.CUSTOM_PYTHON_ENABLED:
+            raise UnsupportedOperation(constants.CUSTOM_PYTHON_UNAVAILABLE)
         requested_analysis=plan_response.get('analysis_plan')
         action=plan_response.get('context_action','standalone')
         clarification_text=None
         metric_evidence = None
         if metric_review is not None:
-            from app.services.planned_analysis import UnsupportedOperation
             metric_review.review(plan_response, check_plan=False, allow_inherit=not selection and year is not None)
             if requested_analysis:
                 metric_evidence = metric_review.check(requested_analysis)
@@ -430,7 +433,6 @@ def _process_chat_message(request, db, emit, dataset_evidence):
         from app.analysis.operations import ContractError
         from app.services.output_identity import OutputIdentityError
         from app.llm.table_selector import SourceClarification
-        from app.services.planned_analysis import UnsupportedOperation
         from app.services.request_requirements import RequestIncomplete
         plan_rejection=isinstance(e,ContractError) or bool(planner_diagnostics and not planner_diagnostics[-1].get('accepted'))
         validation_error=(planner_diagnostics[-1]['error'] if plan_rejection and planner_diagnostics and not planner_diagnostics[-1].get('accepted') else str(e))

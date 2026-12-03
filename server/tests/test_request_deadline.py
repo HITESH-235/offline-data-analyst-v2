@@ -195,6 +195,7 @@ class RequestDeadlineTest(unittest.TestCase):
         self.assertEqual(len(records), 2)
         self.assertTrue(all(r['status'] == 'completed' for r in records))
 
+    @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
     def test_sandbox_process_is_killed_on_cancellation(self):
         import subprocess
         from app.sandbox.runner import SandboxRunner

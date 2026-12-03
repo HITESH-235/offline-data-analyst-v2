@@ -14,6 +14,7 @@ import ast
 import hashlib
 import logging
 from typing import Dict, Any, Optional
+from app.core import constants
 from app.services.dataset_manager import DatasetManager
 from app.services.metadata_service import MetadataService
 from app.llm.client import OllamaClient
@@ -76,6 +77,9 @@ class Agent:
         # Custom execution needs a declared verifiable calculation, not a wording
         # heuristic or a chart inferred from familiar columns.
         from app.services.planned_analysis import UnsupportedOperation
+
+        if intent == 'COMPLEX' and not constants.CUSTOM_PYTHON_ENABLED:
+            raise UnsupportedOperation(constants.CUSTOM_PYTHON_UNAVAILABLE)
 
         specs=(completion_contract or {}).get('outputs',[])
         if intent=='COMPLEX':
@@ -460,6 +464,8 @@ def _execute_tool(
 
     # --- COMPLEX tool: use SandboxRunner ---
     if tool_name == "run_code":
+        if not constants.CUSTOM_PYTHON_ENABLED:
+            return constants.CUSTOM_PYTHON_UNAVAILABLE, None
         try:
             from app.sandbox.runner import SandboxRunner
 

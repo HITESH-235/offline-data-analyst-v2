@@ -36,6 +36,7 @@ class PythonCorrelationTest(unittest.TestCase):
     def setUp(self):
         self.frame=pd.DataFrame({'UnitPrice':[1.,4.,2.,8.,3.],'Quantity':[3,1,4,2,5], 'Discount':[.1,0.,.2,.1,.15]})
 
+    @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
     def test_fresh_png_and_plotly_responses_include_persisted_matrix(self):
         engine=create_engine('sqlite://')
         Base.metadata.create_all(engine)
@@ -80,6 +81,7 @@ class PythonCorrelationTest(unittest.TestCase):
                     self.assertEqual(metadata['results']['row_count'],3)
         engine.dispose()
 
+    @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
     def test_png_without_matrix_or_wrong_population_fails_before_persistence(self):
         with tempfile.TemporaryDirectory() as directory,patch.object(settings,'WORKSPACE_DIR',directory),patch.object(settings,'DATASETS_DIR',directory):
             self.frame.to_csv(Path(directory)/'fixture.csv',index=False)

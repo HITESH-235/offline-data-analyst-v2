@@ -52,6 +52,7 @@ class ChartPopulationTest(unittest.TestCase):
   e=expectation_from_result(r,p);self.assertEqual(e['count'],12);self.assertEqual(e['total'],6);self.assertIn('power',e['formula'])
 
 class SandboxPopulationTest(unittest.TestCase):
+ @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
  def test_real_capture_compares_same_length_wrong_values_and_correct_values(self):
   with tempfile.TemporaryDirectory() as directory,patch.object(settings,'WORKSPACE_DIR',directory),patch.object(settings,'DATASETS_DIR',directory):
    frame().to_csv(Path(directory)/'fixture.csv',index=False)
@@ -62,6 +63,7 @@ class SandboxPopulationTest(unittest.TestCase):
      if ok:self.assertTrue(r['artifacts'][0]['population']['verified'])
      else:self.assertIn('population mismatch',r['error']);self.assertEqual(r['artifacts'],[])
     finally:SandboxRunner.cleanup(r)
+ @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
  def test_export_bound_histogram_rejects_plausible_but_wrong_values(self):
   from app.services.metadata_service import MetadataService
   code="summary=df.groupby('batch',as_index=False)['mass_g'].sum().rename(columns={'mass_g':'Batch mass'})\nanalysis_tables={'m':summary}\nanalysis_plans={'m':{'tool':'aggregation','parameters':"+repr(PARAMS)+"}}\nplt.hist([10.,50.])"
@@ -75,6 +77,7 @@ class SandboxPopulationTest(unittest.TestCase):
    finally:SandboxRunner.cleanup(r)
 
 class FinalChartSetTest(unittest.TestCase):
+ @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
  def test_multiple_verified_exports_remain_accessible_with_declared_calculation(self):
   import json
   from app.llm.agent import Agent

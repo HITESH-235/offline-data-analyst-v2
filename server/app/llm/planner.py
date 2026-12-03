@@ -1,6 +1,7 @@
 import json
 import logging
 from typing import Dict, Any
+from app.core import constants
 from app.llm.client import OllamaClient
 
 logger = logging.getLogger(__name__)
@@ -185,7 +186,9 @@ class QueryPlanner:
                 if plan.get('analysis_plan') and plan.get('context_action')=='inherit':
                     from app.services.specification_context import validate_followup
                     validate_followup(plan['analysis_plan'],analysis_context or {},plan.get('reference_message_id'),plan.get('changed_fields',[]))
-                if metric_review is not None:
+                # Let the chat boundary return the release refusal without a
+                # metric repair for a classified custom-Python request.
+                if metric_review is not None and (plan['intent'] != 'COMPLEX' or constants.CUSTOM_PYTHON_ENABLED):
                     metric_review.review(plan)
             except (ValueError,TypeError) as error:
                 if metric_review is not None and isinstance(error, UnsupportedOperation):

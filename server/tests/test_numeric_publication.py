@@ -704,6 +704,7 @@ class NumericPublication(Offline):
             values=list(struct.unpack('<dd',base64.b64decode(values['bdata'])))
         self.assertEqual(values,[3.25,4.75])
 
+    @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
     def test_sandbox_plotly_serializer_rejects_unsafe_generated_coordinates(self):
         from app.sandbox.runner import SandboxRunner
 
@@ -719,6 +720,7 @@ class NumericPublication(Offline):
             self.assertIn('display safely',result['error'])
         self.assertFalse(list(self.root.rglob('*.html')))
 
+    @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
     def test_sandbox_preserves_nullable_sqlite_integers_until_chart_validation(self):
         import base64
         from pathlib import Path
@@ -777,6 +779,7 @@ class NumericPublication(Offline):
                                    dtype=np.dtype(values['dtype']).newbyteorder('<')).tolist()
         self.assertEqual(values,[12,19])
 
+    @patch('app.core.constants.CUSTOM_PYTHON_ENABLED', True)
     def test_sandbox_preserves_mixed_sqlite_storage_through_chart_reopening(self):
         from pathlib import Path
 
