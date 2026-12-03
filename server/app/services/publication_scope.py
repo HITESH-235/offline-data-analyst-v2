@@ -7,6 +7,9 @@ from app.services.metadata_service import MetadataService
 from app.services.specification_context import _state
 
 
+LIMITED_REPORT_OPTION = "run_limited_report"
+
+
 def verify_client_plan(plan, supplied, *, history=None, reference=None):
     request = {'intent':'SIMPLE','analysis_plan':supplied}
     if reference is not None:
@@ -56,11 +59,31 @@ def disclosure(plan):
     return '~~~json\n'+text.replace('~',r'\u007e')+'\n~~~'
 
 
+def grouped_limits(plan):
+    return [(output['id'], output['parameters']) for output in plan['outputs']
+            if output['kind'] == 'aggregation' and output['parameters'].get('group_by')
+            and output['parameters'].get('limit') is not None]
+
+
 def proposal(plan, question, selected):
+    rankings = grouped_limits(plan)
+    option, label = 'run_report', 'Confirm and run report'
+    message = 'Please confirm the proposed source and calculation scope before I run it.'
+    if rankings:
+        from app.services.answer_summary import _md
+
+        option, label = LIMITED_REPORT_OPTION, 'Approve table limit and run'
+        lines = []
+        for output_id, p in rankings:
+            sort = next((m['label'] for m in p['measures'] if m['id'] == p['sort_by']), p['sort_by'])
+            order = 'ascending' if p.get('ascending', True) else 'descending'
+            lines.append(f"- {_md(output_id)}: Keep at most **{p['limit']:,} groups**, "
+                         f"sorted by {_md(sort)} ({order}). Groups beyond the limit will be omitted from the saved table.")
+        message = ('This plan would return a **limited table**. Approve the limit and ranking below, '
+                   'or ask for a full breakdown to keep every group.\n\n' + '\n'.join(lines))
     state = {'kind':'analysis_scope','question':question,'dataset_id':selected,'prompts':1,
-             'options':{'run_report':plan},'labels':{'run_report':'Confirm and run report'}}
-    return ('Please confirm the proposed source and calculation scope before I run it.\n\n'
-            + disclosure(plan)), state
+             'options':{option:plan},'labels':{option:label}}
+    return message + '\n\n' + disclosure(plan), state
 
 
 def require_custom_scope(contract, selected):

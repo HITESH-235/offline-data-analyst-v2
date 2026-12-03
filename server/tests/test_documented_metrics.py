@@ -35,6 +35,90 @@ class DocumentedMetricsTest(DatasetContextRoutes):
         self.revision = self.replace('first', self.work, self.work_doc())
         self.dispatch_revision = self.replace('first', self.dispatch, self.dispatch_doc())
 
+    def category_fixture(self, *, ranked=False):
+        path = self.root / 'observations.sqlite'
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript("""
+                CREATE TABLE categories(id INTEGER PRIMARY KEY, category TEXT UNIQUE);
+                CREATE TABLE readings(id INTEGER PRIMARY KEY, category_id INTEGER REFERENCES categories(id),
+                                      amount INTEGER, accepted INTEGER);
+            """)
+            db.executemany('INSERT INTO categories VALUES (?, ?)',
+                           [(i, f"Category {i:02}") for i in range(1, 26)])
+            db.executemany('INSERT INTO readings VALUES (?, ?, ?, ?)',
+                           [(i, i, i * 2, 1) for i in range(1, 26)] + [(26, 1, 1000, 0)])
+            expected = db.execute(
+                """SELECT c.category, SUM(r.amount) FROM readings r JOIN categories c
+                   ON r.category_id=c.id WHERE r.accepted=1 GROUP BY c.category
+                   ORDER BY SUM(r.amount) DESC""").fetchall()
+        upload = self.upload('first', path)
+        filters = [{'column': 'accepted', 'operator': '==', 'value': 1, 'value_type': 'number'}]
+        metric = self.metric('readings', 'amount', 'Included readings', ['usage'], 'Usage')
+        metric['required_filters'] = filters
+        self.replace('first', upload, {'version': 1, 'metrics': {'usage': metric}})
+        readings, categories = [f"{upload['id']}::{name}" for name in ('readings', 'categories')]
+        draft = self.draft('amount', readings, groups=['category'], filters=filters, chart='required')
+        plan = draft['analysis_plan']
+        plan['source'] = {'tables': [readings, categories], 'join_keys': [{
+            'from_table': readings, 'from_column': 'category_id', 'to_table': categories, 'to_column': 'id'}]}
+        plan['chart_scope']['top_n'] = 5
+        if ranked:
+            plan['outputs'][0]['parameters'].update(limit=20, sort_by='value', ascending=False)
+        return upload, draft, expected
+
+    def test_all_categories_publish_and_reopen_independent_of_chart_top_n(self):
+        upload, draft, expected = self.category_fixture()
+        _, pending = self.send_metric('Show usage by category with a chart.', draft, upload=upload)
+        result = self.choose(pending, 'run_report')['result']
+        self.assertEqual(result['analysis_status'], 'complete', result)
+        self.assertEqual(sorted([tuple(row.values()) for row in result['results']['data']]), sorted(expected))
+        self.assertEqual(len(expected), 25)
+        self.assertIsNone(result['results']['result_scope']['limit'])
+        self.assertEqual(result['analysis_package']['chart_scope']['top_n'], 5)
+        self.assertTrue(result['analysis_package']['charts'])
+        self.assertEqual(self.saved()[0]['result'], result['results'])
+
+    def test_explicit_top_twenty_requires_disclosed_limit_and_reports_five_omissions(self):
+        upload, draft, expected = self.category_fixture(ranked=True)
+        _, pending = self.send_metric('Show usage by category, top 20 by usage, with a chart.', draft, upload=upload)
+        self.assertIn('Keep at most **20 groups**', pending['content'])
+        self.assertIn('sorted by Usage (descending)', pending['content'])
+        self.assertEqual(self.saved(), [])
+        result = self.choose(pending, 'run_limited_report')['result']
+        self.assertEqual(result['analysis_status'], 'complete', result)
+        self.assertEqual([tuple(row.values()) for row in result['results']['data']], expected[:20])
+        self.assertIn('**5 groups omitted**', result['content'])
+        saved, = self.saved()
+        self.assertEqual(saved['result'], result['results'])
+        self.assertIn('**5 groups omitted**', saved['content'])
+
+    def test_unrequested_limit_and_sort_cannot_publish_through_generic_approval(self):
+        upload, draft, _ = self.category_fixture(ranked=True)
+        question = 'Show usage by category with a chart.'
+        with patch('app.services.planned_analysis.run') as run:
+            _, pending = self.send_metric(question, draft, upload=upload)
+            self.assertEqual(pending['analysis_status'], 'clarification')
+            self.assertNotIn('results', pending)
+            self.assertEqual([o['id'] for o in pending['clarification']['options']], ['run_limited_report'])
+            generic = {'project_id': 'first', 'clarification_id': pending['id'], 'option_id': 'run_report'}
+            status, events = self.request('POST', '/chat/clarification/stream', generic)
+            self.assertEqual(status, 200)
+            self.assertIn('not part of the pending clarification', json.dumps(events))
+            # A historical generic button may still be present in a reopened chat.
+            from app.services.publication_scope import proposal
+            def old_proposal(plan, question, selected):
+                _, state = proposal(plan, question, selected)
+                state['options'] = {'run_report': plan}
+                state['labels'] = {'run_report': 'Confirm and run report'}
+                return 'Confirm the scope.', state
+            with patch('app.services.publication_scope.proposal', side_effect=old_proposal):
+                _, legacy = self.send_metric(question, draft, upload=upload)
+            declined = self.choose(legacy, 'run_report')['result']
+            self.assertEqual(declined['analysis_status'], 'clarification')
+            self.assertEqual([o['id'] for o in declined['clarification']['options']], ['run_limited_report'])
+            self.assertEqual(self.saved(), [])
+        run.assert_not_called()
+
     def work_doc(self, unit='USD'):
         return {'version':1,'tables':{'cells':{'columns':{
             col:{'unit':self.claim(unit)} for col in ('net','revenue')}}},'metrics':{

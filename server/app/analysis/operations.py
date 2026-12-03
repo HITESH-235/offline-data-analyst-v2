@@ -128,6 +128,7 @@ class Aggregation(Typed):
         if len(set(labels+self.group_by))!=len(labels)+len(self.group_by):raise ValueError('display labels must be unique and distinct from grouping columns')
         if set(ids)&set(self.group_by):raise ValueError('measure identities must differ from grouping columns')
         if self.sort_by and self.sort_by not in ids+self.group_by+[d.name for d in self.derived_measures]:raise ValueError('sort_by must reference a stable measure id, grouping column, or derived measure')
+        if self.limit is not None and not self.sort_by:raise ValueError('A limited result requires sort_by to define the ranking.')
         if set(self.fill_missing)-set(self.group_by):raise ValueError('fill_missing must reference grouping columns')
         return self
 

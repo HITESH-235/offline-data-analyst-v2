@@ -276,7 +276,10 @@ def _process_chat_message(request, db, emit, dataset_evidence):
         from app.analysis.operations import validate_plan
         from app.services.analysis_context import load_context
         from app.services.planned_analysis import run, validate_context
-        from app.services.publication_scope import needs_confirmation, proposal, require_custom_scope, verify_client_plan
+        from app.services.publication_scope import (
+            LIMITED_REPORT_OPTION, grouped_limits, needs_confirmation, proposal,
+            require_custom_scope, verify_client_plan,
+        )
 
         if selection:
             history = None
@@ -387,14 +390,20 @@ def _process_chat_message(request, db, emit, dataset_evidence):
             selected_scope = metric_review.table_scope if metric_review else dataset_id
             additional_metric_scope = metric_review and (
                 metric_review.needs_scope_approval(metric_evidence) or (reply is not None and not state.get('scope_plan')))
-            if choice_needs_confirmation or (not scope_authority and (
+            # A general scope/measure approval (including a legacy saved button)
+            # does not authorize a narrower grouped table. Require the exact
+            # client specification or a dedicated, disclosed ranking action.
+            ranking_authorized = scope_authority == 'structured_request' or (
+                selection and state.get('kind') == 'analysis_scope' and request.option_id == LIMITED_REPORT_OPTION)
+            needs_ranking_approval = grouped_limits(requested_analysis) and not ranking_authorized
+            if needs_ranking_approval or choice_needs_confirmation or (not scope_authority and (
                     additional_metric_scope or needs_confirmation(requested_analysis,selected_scope,baseline))):
                 clarification_text,measure_choice=proposal(requested_analysis,question,dataset_id)
                 measure_choice['dataset_context'] = dataset_evidence
                 if metric_review:
                     measure_choice['metric_request'] = metric_review.state()
                     if confirmed_metric is not None:
-                        measure_choice['metric_choices'] = {'run_report': confirmed_metric}
+                        measure_choice['metric_choices'] = dict.fromkeys(measure_choice['options'], confirmed_metric)
                 agent_result={'type':'text','content':clarification_text,
                               'clarification_required':True,'analysis_status':'clarification'}
             else:

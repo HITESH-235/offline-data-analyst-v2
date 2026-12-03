@@ -131,6 +131,11 @@ def table_summary(table):
             _,a,b,v=pairs[0];text+=f'\n\nStrongest absolute association: **{_md(a)}** and **{_md(b)}**, with a coefficient of **{v:.6f}**.'
         return text+'\n\n**Interpretation note:** Each coefficient uses the observations available for that pair. Undefined coefficients remain null. Correlation does not establish causation or statistical independence.'
     rows=r['data'];groups=table.get('parameters',{}).get('group_by',[])
+    scope = r.get('result_scope', {})
+    total = scope.get('full_group_count', len(rows))
+    omitted = total - len(rows)
+    limit_note = (f'\n\n**{omitted:,} {"group" if omitted == 1 else "groups"} omitted** by the table limit.'
+                  if scope.get('limit') and omitted > 0 else '')
     if len(rows)==1:
         values=[f"{_md(c)}: {number(rows[0][c])}{' '+_md(r['units'][c]) if r.get('units',{}).get(c) else ''}" for c in r['columns']]
         text=values[0]+'.' if len(values)==1 else '**Calculated values**\n\n'+'\n'.join('- '+v for v in values)
@@ -141,8 +146,7 @@ def table_summary(table):
                 if (spec.get('operation')=='count' and not spec.get('transform') and type(counted) is int
                         and 0 <= counted < observations):
                     text+=f"\n\n{_md(c)} excludes {observations-counted:,} rows with missing {_md(spec['source_column'])}."
-        return text
-    total=r.get('result_scope',{}).get('full_group_count',len(rows))
+        return text + limit_note
     text=f"**{len(rows):,} of {total:,} result rows calculated**"
     if groups:text+='\n\nGrouped by '+', '.join(_md(g) for g in groups)+'.'
     numeric=[c for c in r['columns'] if any(type(row[c]) in (int,float) for row in rows) and c not in groups]
@@ -153,8 +157,7 @@ def table_summary(table):
             ranked=sorted((row for row in rows if row[metric] is not None),key=lambda row:row[metric],reverse=not ascending)
             if ranked:
                 top=ranked[0];text+=f"\n\n{'Lowest' if ascending else 'Highest'} **{_md(metric)}**: **{_md(', '.join(str(top[g]) for g in groups))}**, at **{number(top[metric])}{' '+_md(r['units'][metric]) if r.get('units',{}).get(metric) else ''}**."
-    if r.get('result_scope',{}).get('limit'):text+='\n\nThis is the requested limited result.'
-    return text
+    return text + limit_note
 
 
 def render(tables, question, charts=(), *, table_in_chat=False, has_detail=None):
