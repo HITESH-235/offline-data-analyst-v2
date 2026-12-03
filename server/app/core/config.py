@@ -32,6 +32,7 @@ class Settings(BaseSettings):
 
     CHAT_REQUEST_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=3600)
     OLLAMA_CHAT_REQUEST_TIMEOUT_SECONDS: float = Field(default=360.0, gt=0, le=3600)
+    METRIC_SOURCE_REPRESENTATION: Literal["canonical", "tables", "relationships"] = "canonical"
 
     # Ollama configurations
     OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")

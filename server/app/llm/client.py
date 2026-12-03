@@ -80,7 +80,7 @@ class OllamaClient:
         return content
 
     @staticmethod
-    def call_model(prompt: str, system_prompt: Optional[str] = None, json_format: bool = False, *, optional_context: str = '') -> str:
+    def call_model(prompt: str, system_prompt: Optional[str] = None, json_format: bool = False, *, optional_context: str = '', handle_catalogs=None) -> str:
         """
         Single-shot text generation using /api/generate.
         Used by the Planner and Interpreter (no conversation history needed).
@@ -94,7 +94,8 @@ class OllamaClient:
         if (current_model_metadata.get() or {}).get('purpose') in {'planning', 'schema_repair'}:
             from app.llm.planner_budget import check_prompt
             planner_budget = check_prompt(settings.OLLAMA_BASE_URL, settings.OLLAMA_MODEL, system_prompt, prompt,
-                                          optional_context=optional_context)
+                                          optional_context=optional_context,
+                                          **({'handle_catalogs': handle_catalogs} if handle_catalogs else {}))
             if planner_budget.get('optional_context_omitted'):
                 prompt = prompt.replace(optional_context, '', 1)
                 sections = (current_model_metadata.get() or {}).get('prompt_sections_characters')

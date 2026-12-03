@@ -82,8 +82,17 @@ class QueryPlanner:
             f'{observed}'
             f'Question: {user_query}'
         )
+        handles = None
+        handle_catalogs = None
         if metric_review is not None:
+            from app.core.config import settings
+            from app.llm.source_handles import SourceHandles
             catalog, documentation = metric_review.planning_context()
+            if settings.METRIC_SOURCE_REPRESENTATION != 'canonical':
+                handles = SourceHandles(catalog, settings.METRIC_SOURCE_REPRESENTATION)
+                canonical_catalog_text = compact(catalog)
+                catalog = handles.prompt_catalog(catalog)
+                handle_catalogs = (canonical_catalog_text, compact(catalog))
             catalog_text = compact(catalog)
             observed = ''
             schema_desc = history_text = ''
@@ -98,6 +107,13 @@ class QueryPlanner:
         system = PLANNER_CONTRACT if can_inherit else STANDALONE_PLANNER_CONTRACT
         if metric_review is not None:
             system = METRIC_CONTRACT
+            if handles:
+                system = system.replace('Select exact catalog table IDs', 'Select catalog table handles')
+                if handles.mode == 'relationships':
+                    system = system.replace('join_keys?:[{from_table,from_column,to_table,to_column}]',
+                                            'relationships?:[{id,direction}]')
+                    system = system.replace('Use all pairs of declared join keys. ', '')
+                system += handles.instruction
         elif catalog.get('relationships'):
             system += (
                 '\nFor parent values with separate child sums retaining every eligible parent, use entity_rollup, '
@@ -148,11 +164,14 @@ class QueryPlanner:
                                     'repair_addition':len(prompt)-base_prompt_length,
                                     'user_prompt_total':len(prompt)}):
                 raw_response=OllamaClient.call_model(prompt=prompt,system_prompt=system,json_format=True,
-                    **({'optional_context': observed} if observed else {}))
+                    **({'optional_context': observed} if observed else {}),
+                    **({'handle_catalogs': handle_catalogs} if handles else {}))
             try:
                 try:
                     from app.analysis.json_numbers import loads as load_plan_json
                     decoded=load_plan_json(raw_response)
+                    if handles:
+                        decoded=handles.expand(decoded)
                 except (json.JSONDecodeError,TypeError) as error:raise ContractError('$','invalid JSON: '+str(error)) from None
                 if metric_review is not None:
                     from app.analysis.repair_semantics import normalize_metric_draft
@@ -199,6 +218,8 @@ class QueryPlanner:
                     if isinstance(error, MetricMismatch):
                         semantic_original = plan
                 rejected = semantic_original if semantic_original is not None else decoded
+                if handles:
+                    prompt += '\nKeep using the same catalog_ref and handle representation. The rejected plan below may use expanded IDs.'
                 prompt += ('\nSingle repair: '+str(error)+
                            '\nRejected: '+json.dumps(sanitize(rejected if rejected is not None else raw_response),separators=(',',':'))+
                            ('\nCorrect only the identified measure and dependent unit. Preserve all other fields.'

@@ -66,7 +66,7 @@ def content_tokens(text, alphabet, ranks):
         total+=len(symbols)
     return total
 
-def check_prompt(base,model,system,prompt,*,optional_context=''):
+def check_prompt(base,model,system,prompt,*,optional_context='',handle_catalogs=None):
     if any(marker in (system or '')+prompt for marker in ('<|im_start|>','<|im_end|>','<|endoftext|>')):
         raise PromptBudgetError('Literal model control tokens prevent reliable planner budgeting; no planning call sent.')
     alphabet,ranks=_tokenizer(base,model)
@@ -87,6 +87,12 @@ def check_prompt(base,model,system,prompt,*,optional_context=''):
     if omitted:
         count=fixed+content_tokens(prompt.replace(optional_context,'',1),alphabet,ranks)
     record={'input_tokens':count,'effective_input_limit':limit,'runtime_context_length':context,'model':model,'fits':count<=limit}
+    if handle_catalogs:
+        canonical, experimental = handle_catalogs
+        canonical_tokens = content_tokens(canonical, alphabet, ranks)
+        handle_tokens = content_tokens(experimental, alphabet, ranks)
+        record.update(handle_catalog_tokens=handle_tokens,
+                      handle_catalog_token_delta=handle_tokens-canonical_tokens)
     if omitted:record['optional_context_omitted']=True
     control=current_request.get()
     if control:control.data.setdefault('planner_prompt_budgets',[]).append(record)
