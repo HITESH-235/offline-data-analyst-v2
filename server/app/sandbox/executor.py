@@ -4,11 +4,19 @@ import json
 import argparse
 import io
 import pandas as pd
+from app.core import constants
+
+
+def _require_custom_python_release_enabled():
+    if not constants.CUSTOM_PYTHON_ENABLED:
+        raise RuntimeError(constants.CUSTOM_PYTHON_UNAVAILABLE)
 
 def run_isolated(data_path: str, code_content: str, output_dir: str, table_name=None):
     """
     Executes the user code in a restricted scope, saving results to output_dir.
     """
+    _require_custom_python_release_enabled()
+
     # 1. Load dataset
     ext = data_path.split(".")[-1].lower()
     try:
@@ -276,6 +284,12 @@ def run_isolated(data_path: str, code_content: str, output_dir: str, table_name=
         json.dump(var_summary, f, indent=4)
 
 if __name__ == "__main__":
+    try:
+        _require_custom_python_release_enabled()
+    except RuntimeError as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(2)
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-path", required=True)
     parser.add_argument("--code-file", required=True)
